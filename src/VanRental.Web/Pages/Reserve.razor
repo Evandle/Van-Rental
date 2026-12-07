@@ -1,0 +1,437 @@
+@page "/reserve/{VehicleId:guid}"
+@attribute [Authorize]
+@inject IVehicleService Vehicles
+@inject IProfileService Profiles
+@inject IAvailabilityService Availability
+@inject IReservationService Reservations
+@inject TimeProvider Clock
+@inject AppSettings Settings
+
+<PageTitle>Reserve a van</PageTitle>
+
+@if (_loading)
+{
+    <LoadingState Message="Loading the van…" />
+}
+else if (_loadError is not null)
+{
+    <ErrorState Message="@_loadError" OnRetry="LoadAsync" />
+}
+else if (_van is null)
+{
+    <EmptyState Title="We could not find that van" Description="It may have been removed from our fleet.">
+        <a href="vans" class="font-medium text-brand-700 hover:underline">Back to all vans</a>
+    </EmptyState>
+}
+else if (_van.Status != VehicleStatus.Available)
+{
+    <EmptyState Title="@($"{_van.Name} is not available right now")"
+                Description="It cannot be reserved at the moment. Please choose another van.">
+        <a href="vans" class="font-medium text-brand-700 hover:underline">See other vans</a>
+    </EmptyState>
+}
+else if (_sent)
+{
+    <div class="mx-auto max-w-xl rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200" role="status">
+        <div class="flex items-center gap-3">
+            <span class="flex h-10 w-10 items-center justify-center rounded-full bg-green-100 text-green-700" aria-hidden="true">✓</span>
+            <div>
+                <h1 class="text-xl font-bold">Request sent</h1>
+                <p class="text-sm text-slate-600">Our staff will review it.</p>
+            </div>
+        </div>
+
+        <dl class="mt-5 divide-y divide-slate-100 text-sm">
+            @if (_saved is not null)
+            {
+                <div class="flex justify-between gap-4 py-2">
+                    <dt class="text-slate-500">Reference</dt>
+                    <dd class="font-mono font-semibold">@BookingReference.Of(_saved.Id)</dd>
+                </div>
+            }
+            <div class="flex justify-between gap-4 py-2">
+                <dt class="text-slate-500">Van</dt>
+                <dd class="text-right font-medium">@_van.Name</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-2">
+                <dt class="text-slate-500">Dates</dt>
+                <dd class="text-right">@DateText.Range(_sentRange)</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-2">
+                <dt class="text-slate-500">Rental days</dt>
+                <dd>@(_saved?.RentalDays ?? _sentDays)</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-2">
+                <dt class="text-slate-500">Total</dt>
+                <dd class="text-lg font-bold text-brand-700">@MoneyFormat.Format(_saved?.TotalAmount ?? _sentQuotedTotal, Settings)</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-2">
+                <dt class="text-slate-500">Status</dt>
+                <dd><span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">Pending</span></dd>
+            </div>
+        </dl>
+
+        @if (_saved is not null && _saved.TotalAmount != _sentQuotedTotal)
+        {
+            <p class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                The rate changed while you were booking. Your total is @MoneyFormat.Format(_saved.TotalAmount, Settings).
+            </p>
+        }
+
+        <p class="mt-4 text-sm text-slate-600">
+            A pending request does not hold the van yet. It is held once our staff confirm it.
+            You will be able to follow the status under My bookings.
+            The deposit of @MoneyFormat.Format(_van.DepositAmount, Settings) is collected by our staff and counts toward your total.
+        </p>
+
+        <div class="mt-5 flex flex-wrap gap-3">
+            <a href="@(_saved is null ? "bookings" : $"bookings/{_saved.Id}")"
+               class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">View my booking</a>
+            <a href="vans" class="rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100">Browse more vans</a>
+            <a href="availability" class="rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100">Check other dates</a>
+        </div>
+    </div>
+}
+else
+{
+    <h1 class="text-2xl font-bold">Reserve @_van.Name</h1>
+    <p class="mt-1 text-sm text-slate-600">Choose your dates and tell us how to reach you.</p>
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-5">
+        <form @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate
+              class="space-y-5 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 lg:col-span-3">
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <label for="start" class="block text-sm font-medium">Pick-up date</label>
+                    <input id="start" type="date" min="@_minDate" @bind="_start" @bind:after="OnStartChangedAsync"
+                           class="@FieldClass" aria-invalid="@(HasError("start") ? "true" : null)" />
+                    @if (HasError("start"))
+                    {
+                        <p role="alert" class="mt-1 text-sm text-red-600">@ErrorFor("start")</p>
+                    }
+                </div>
+                <div>
+                    <label for="end" class="block text-sm font-medium">Return date</label>
+                    <input id="end" type="date" min="@(_start?.ToDb() ?? _minDate)" @bind="_end" @bind:after="RecalculateAsync"
+                           class="@FieldClass" aria-invalid="@(HasError("end") ? "true" : null)" />
+                    @if (HasError("end"))
+                    {
+                        <p role="alert" class="mt-1 text-sm text-red-600">@ErrorFor("end")</p>
+                    }
+                </div>
+            </div>
+            <p class="-mt-3 text-xs text-slate-500">Both the pick-up day and the return day count as rental days.</p>
+
+            <div aria-live="polite">
+                @if (_availability == AvailabilityState.Checking)
+                {
+                    <p class="text-sm text-slate-500">Checking availability…</p>
+                }
+                else if (_availability == AvailabilityState.Free)
+                {
+                    <p class="rounded-lg bg-green-50 p-2 text-sm font-medium text-green-800">These dates are free.</p>
+                }
+                else if (_availability == AvailabilityState.Taken)
+                {
+                    <p class="rounded-lg bg-red-50 p-2 text-sm font-medium text-red-800">
+                        This van is already booked for some of these dates. Please choose other dates.
+                    </p>
+                }
+                else if (_availability == AvailabilityState.Failed)
+                {
+                    <p class="rounded-lg bg-amber-50 p-2 text-sm text-amber-800">
+                        We could not check availability right now. You can still send your request.
+                    </p>
+                }
+            </div>
+
+            <div>
+                <label for="phone" class="block text-sm font-medium">Contact phone number</label>
+                <input id="phone" type="tel" autocomplete="tel" @bind="_phone" @bind:event="oninput"
+                       class="@FieldClass" aria-invalid="@(HasError("phone") ? "true" : null)" />
+                @if (HasError("phone"))
+                {
+                    <p role="alert" class="mt-1 text-sm text-red-600">@ErrorFor("phone")</p>
+                }
+            </div>
+
+            <div>
+                <label for="notes" class="block text-sm font-medium">Notes <span class="font-normal text-slate-500">(optional)</span></label>
+                <textarea id="notes" rows="4" maxlength="1000" @bind="_notes" @bind:event="oninput"
+                          placeholder="Number of passengers, pick-up place, anything we should know"
+                          class="@FieldClass" aria-invalid="@(HasError("notes") ? "true" : null)"></textarea>
+                <p class="mt-1 text-xs text-slate-500">@_notes.Length / @ReservationRules.MaxNotesLength</p>
+                @if (HasError("notes"))
+                {
+                    <p role="alert" class="mt-1 text-sm text-red-600">@ErrorFor("notes")</p>
+                }
+            </div>
+
+            @if (_submitError is not null)
+            {
+                <div role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">@_submitError</div>
+            }
+
+            <div>
+                <button type="submit" disabled="@(_submitting || _availability == AvailabilityState.Taken)"
+                        class="w-full rounded-lg bg-brand-600 px-4 py-2.5 font-medium text-white hover:bg-brand-700 disabled:opacity-50">
+                    @(_submitting ? "Sending your request…" : "Send reservation request")
+                </button>
+                <p class="mt-2 text-xs text-slate-500">
+                    Sending a request does not hold the van. Our staff review every request and confirm it.
+                </p>
+            </div>
+        </form>
+
+        <aside class="lg:col-span-2">
+            <div class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 lg:sticky lg:top-4">
+                @if (!string.IsNullOrWhiteSpace(_van.ImageUrl))
+                {
+                    <img src="@_van.ImageUrl" alt="Photo of @_van.Name" class="aspect-[16/10] w-full rounded-xl object-cover" />
+                }
+                <h2 class="mt-3 text-lg font-semibold">@_van.Name</h2>
+                <p class="text-sm text-slate-600">
+                    @_van.Seats seats, @DisplayText.Of(_van.Transmission), @DisplayText.Of(_van.FuelType)
+                </p>
+                @if (!string.IsNullOrWhiteSpace(_van.Description))
+                {
+                    <p class="mt-2 text-sm text-slate-600">@_van.Description</p>
+                }
+
+                <h3 class="mt-5 text-sm font-semibold uppercase tracking-wide text-slate-500">Price breakdown</h3>
+                @if (_quote is { IsValid: true } quote)
+                {
+                    <dl class="mt-2 divide-y divide-slate-100 text-sm">
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Dates</dt>
+                            <dd class="text-right">@DateText.Range(new DateRange(_start!.Value, _end!.Value))</dd>
+                        </div>
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Rental days</dt>
+                            <dd>@quote.Days</dd>
+                        </div>
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Daily rate</dt>
+                            <dd>@MoneyFormat.Format(quote.DailyRate, Settings)</dd>
+                        </div>
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">@DateText.Days(quote.Days) × @MoneyFormat.Format(quote.DailyRate, Settings)</dt>
+                            <dd class="text-lg font-bold text-brand-700">@MoneyFormat.Format(quote.Total, Settings)</dd>
+                        </div>
+                    </dl>
+                }
+                else
+                {
+                    <p class="mt-2 text-sm text-slate-500">Choose valid dates to see the price.</p>
+                }
+
+                <p class="mt-3 text-xs text-slate-500">
+                    Deposit: @MoneyFormat.Format(_van.DepositAmount, Settings). It is collected by our staff and counts toward your total.
+                </p>
+            </div>
+        </aside>
+    </div>
+}
+
+@code {
+    private const string FieldClass =
+        "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
+
+    private enum AvailabilityState { Unknown, Checking, Free, Taken, Failed }
+
+    [Parameter] public Guid VehicleId { get; set; }
+
+    [Parameter, SupplyParameterFromQuery(Name = "start")] public string? StartText { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "end")] public string? EndText { get; set; }
+
+    private Vehicle? _van;
+    private bool _loading = true;
+    private string? _loadError;
+    private Guid _loadedFor;
+
+    private DateOnly? _start;
+    private DateOnly? _end;
+    private string _phone = string.Empty;
+    private string _notes = string.Empty;
+    private string _minDate = string.Empty;
+
+    private PriceQuote? _quote;
+    private AvailabilityState _availability;
+    private int _checkVersion;
+
+    private List<FieldError> _errors = [];
+    private bool _submitting;
+    private string? _submitError;
+
+    private bool _sent;
+    private Reservation? _saved;
+    private DateRange _sentRange;
+    private int _sentDays;
+    private decimal _sentQuotedTotal;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == VehicleId) return;
+        _loadedFor = VehicleId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        _van = null;
+        _sent = false;
+        _saved = null;
+        _errors = [];
+        _submitError = null;
+        _minDate = PhilippineTime.Today(Clock).ToDb();
+
+        try
+        {
+            _van = await Vehicles.GetAsync(VehicleId);
+
+            // Prefill the phone number from the profile. Not being able to is fine.
+            try
+            {
+                var profile = await Profiles.GetMineAsync();
+                if (string.IsNullOrWhiteSpace(_phone) && !string.IsNullOrWhiteSpace(profile?.Phone))
+                {
+                    _phone = profile.Phone;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Could not prefill the phone number ({ex.GetType().Name}).");
+            }
+
+            _start = ParseDate(StartText);
+            _end = ParseDate(EndText);
+        }
+        catch (UserFacingException ex)
+        {
+            _loadError = ex.Error.Message;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Loading the van failed: {ex.GetType().Name}: {ex.Message}");
+            _loadError = DbErrorMessages.GenericMessage;
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        if (_van is not null)
+        {
+            await RecalculateAsync();
+        }
+    }
+
+    // Choosing a pick-up date moves the return date along when it is empty or earlier.
+    private async Task OnStartChangedAsync()
+    {
+        if (_start is { } start && (_end is null || _end < start))
+        {
+            _end = start;
+        }
+        await RecalculateAsync();
+    }
+
+    // Recomputes the price and checks availability. A newer change cancels an older check's result.
+    private async Task RecalculateAsync()
+    {
+        _errors.RemoveAll(e => e.Field is "start" or "end");
+        _submitError = null;
+        _quote = null;
+        _availability = AvailabilityState.Unknown;
+        var version = ++_checkVersion;
+
+        if (_van is null || _start is not { } start || _end is not { } end) return;
+
+        var today = PhilippineTime.Today(Clock);
+        _quote = RentalPricing.Quote(start, end, _van.DailyRate, today);
+        if (!_quote.IsValid)
+        {
+            if (RentalDates.Check(start, end, today) is { } problem)
+            {
+                _errors.Add(new FieldError(problem.Field, problem.Message));
+            }
+            return;
+        }
+
+        _availability = AvailabilityState.Checking;
+        StateHasChanged();
+
+        try
+        {
+            var free = await Availability.IsFreeAsync(_van.Id, start, end);
+            if (version != _checkVersion) return;
+            _availability = free ? AvailabilityState.Free : AvailabilityState.Taken;
+        }
+        catch (Exception ex)
+        {
+            if (version != _checkVersion) return;
+            Console.WriteLine($"Checking availability failed: {ex.GetType().Name}: {ex.Message}");
+            _availability = AvailabilityState.Failed;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_submitting || _van is null) return;   // a double click sends one request
+
+        _submitError = null;
+        _errors = ReservationRules.Validate(_start, _end, _phone, _notes, PhilippineTime.Today(Clock)).ToList();
+        if (_errors.Count > 0) return;
+
+        if (_availability == AvailabilityState.Taken)
+        {
+            _submitError = "This van is already booked for some of those dates. Please choose other dates.";
+            return;
+        }
+
+        var start = _start!.Value;
+        var end = _end!.Value;
+        _submitting = true;
+
+        try
+        {
+            _saved = await Reservations.CreateAsync(new NewReservation(_van.Id, start, end, _phone, _notes));
+            _sentRange = new DateRange(start, end);
+            _sentDays = _quote?.Days ?? RentalPricing.RentalDays(start, end);
+            _sentQuotedTotal = _quote?.Total ?? RentalPricing.Total(_sentDays, _van.DailyRate);
+            _sent = true;
+        }
+        catch (UserFacingException ex)
+        {
+            var message = ex.Error.Kind == DbErrorKind.Network
+                ? ex.Error.Message + " Your request may not have been sent, so please check before trying again."
+                : ex.Error.Message;
+            _submitting = false;
+            await RecalculateAsync();           // refresh the price and the availability chip
+            _submitError = message;             // RecalculateAsync clears the message, so set it afterwards
+            return;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Sending the request failed: {ex.GetType().Name}: {ex.Message}");
+            _submitError = DbErrorMessages.GenericMessage;
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    private bool HasError(string field) => _errors.Any(e => e.Field == field);
+
+    private string? ErrorFor(string field) => _errors.FirstOrDefault(e => e.Field == field)?.Message;
+
+    private static DateOnly? ParseDate(string? text) =>
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var date)
+            ? date
+            : null;
+}
