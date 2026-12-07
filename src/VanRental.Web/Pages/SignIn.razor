@@ -1,0 +1,103 @@
+@page "/signin"
+@inject IAuthService Auth
+@inject NavigationManager Nav
+@inject IWebAssemblyHostEnvironment Env
+
+<PageTitle>Sign in</PageTitle>
+
+<div class="mx-auto max-w-md">
+    <h1 class="text-2xl font-bold">Sign in</h1>
+    <p class="mt-1 text-sm text-slate-600">Sign in to make and track your reservations.</p>
+
+    @if (Expired == "1")
+    {
+        <div role="status" class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+            Your session has expired. Please sign in again.
+        </div>
+    }
+
+    <EditForm Model="_form" OnValidSubmit="SubmitAsync"
+              class="mt-6 space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <DataAnnotationsValidator />
+
+        @if (_error is not null)
+        {
+            <div role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                <p>@_error</p>
+                @if (Env.IsDevelopment() && _detail is not null)
+                {
+                    <p class="mt-1 break-words text-xs text-red-600">Details (development only): @_detail</p>
+                }
+            </div>
+        }
+
+        <div>
+            <label for="email" class="block text-sm font-medium">Email</label>
+            <InputText id="email" type="email" autocomplete="email" class="@InputClass" @bind-Value="_form.Email" />
+            <ValidationMessage For="() => _form.Email" class="mt-1 text-sm text-red-600" />
+        </div>
+
+        <div>
+            <label for="password" class="block text-sm font-medium">Password</label>
+            <InputText id="password" type="password" autocomplete="current-password" class="@InputClass" @bind-Value="_form.Password" />
+            <ValidationMessage For="() => _form.Password" class="mt-1 text-sm text-red-600" />
+        </div>
+
+        <button type="submit" disabled="@_busy"
+                class="w-full rounded-lg bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-50">
+            @(_busy ? "Signing in…" : "Sign in")
+        </button>
+    </EditForm>
+
+    <p class="mt-4 text-center text-sm text-slate-600">
+        No account yet?
+        <a href="@SignUpHref" class="font-medium text-brand-700 hover:underline">Create one</a>
+    </p>
+</div>
+
+@code {
+    private const string InputClass =
+        "mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
+
+    [Parameter, SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    [Parameter, SupplyParameterFromQuery(Name = "expired")]
+    public string? Expired { get; set; }
+
+    private readonly SignInForm _form = new();
+    private bool _busy;
+    private string? _error;
+    private string? _detail;
+
+    private string Target => SafeRedirect.Normalize(ReturnUrl);
+
+    private string SignUpHref =>
+        Target == "/" ? "signup" : $"signup?returnUrl={Uri.EscapeDataString(Target)}";
+
+    protected override void OnInitialized()
+    {
+        if (Auth.IsSignedIn)
+        {
+            Nav.NavigateTo(Target);
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        _error = null;
+        _detail = null;
+
+        var result = await Auth.SignInAsync(_form.Email, _form.Password);
+        if (result.Success)
+        {
+            Nav.NavigateTo(Target);
+            return;
+        }
+
+        _error = result.Message;
+        _detail = result.Detail;
+        _busy = false;
+    }
+}
