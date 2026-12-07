@@ -1,0 +1,17 @@
+@inject SupabaseAuthenticationStateProvider AuthState
+
+<div class="mx-auto max-w-md rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
+    <h1 class="text-xl font-bold">You do not have access to this page</h1>
+    <p class="mt-2 text-sm text-slate-600">
+        This area is for administrators. If you think this is a mistake, try refreshing your access.
+    </p>
+    <div class="mt-4 flex justify-center gap-3">
+        <a href="" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+            Back to home
+        </a>
+        <button type="button" @onclick="AuthState.RefreshAsync"
+                class="rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100">
+            Refresh my access
+        </button>
+    </div>
+</div>

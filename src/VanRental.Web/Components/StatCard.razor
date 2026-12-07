@@ -1,0 +1,40 @@
+<div class="relative rounded-2xl p-4 shadow-sm ring-1 @ToneClasses">
+    <p class="text-sm font-medium text-slate-600">@Title</p>
+    <p class="mt-1 text-3xl font-bold @ValueClass">@Value</p>
+    @if (!string.IsNullOrWhiteSpace(Hint))
+    {
+        <p class="mt-1 text-xs text-slate-500">@Hint</p>
+    }
+
+    @* A stretched link makes the whole card clickable and still reads as one link to a screen reader. *@
+    @if (!string.IsNullOrEmpty(Href))
+    {
+        <a href="@Href" class="absolute inset-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <span class="sr-only">Open @Title</span>
+        </a>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Value { get; set; } = string.Empty;
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public StatTone Tone { get; set; } = StatTone.Neutral;
+
+    /// <summary>Where the card leads. When empty (the page is not built yet) the card is not clickable.</summary>
+    [Parameter] public string? Href { get; set; }
+
+    private string ToneClasses => Tone switch
+    {
+        StatTone.Attention => "bg-amber-50 ring-amber-200",
+        StatTone.Warning => "bg-red-50 ring-red-200",
+        _ => "bg-white ring-slate-200 hover:ring-brand-500",
+    };
+
+    private string ValueClass => Tone switch
+    {
+        StatTone.Attention => "text-amber-800",
+        StatTone.Warning => "text-red-700",
+        _ => "text-brand-700",
+    };
+}

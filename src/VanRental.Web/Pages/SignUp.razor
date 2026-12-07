@@ -1,0 +1,135 @@
+@page "/signup"
+@inject IAuthService Auth
+@inject NavigationManager Nav
+@inject IWebAssemblyHostEnvironment Env
+
+<PageTitle>Create an account</PageTitle>
+
+<div class="mx-auto max-w-md">
+    <h1 class="text-2xl font-bold">Create an account</h1>
+    <p class="mt-1 text-sm text-slate-600">It only takes a minute, and you can then reserve a van.</p>
+
+    @if (_checkEmail)
+    {
+        <div role="status" class="mt-6 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+            <h2 class="text-lg font-semibold text-brand-700">Check your email</h2>
+            <p class="mt-2 text-sm text-slate-600">
+                We sent a confirmation link to <span class="font-medium">@_form.Email</span>.
+                Open it, then come back and sign in.
+            </p>
+            <a href="@SignInHref" class="mt-4 inline-block font-medium text-brand-700 hover:underline">Go to sign in</a>
+        </div>
+    }
+    else
+    {
+        <EditForm Model="_form" OnValidSubmit="SubmitAsync"
+                  class="mt-6 space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+            <DataAnnotationsValidator />
+
+            @if (_error is not null)
+            {
+                <div role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                    <p>@_error</p>
+                    @if (Env.IsDevelopment() && _detail is not null)
+                    {
+                        <p class="mt-1 break-words text-xs text-red-600">Details (development only): @_detail</p>
+                    }
+                </div>
+            }
+
+            <div>
+                <label for="fullName" class="block text-sm font-medium">Full name</label>
+                <InputText id="fullName" autocomplete="name" class="@InputClass" @bind-Value="_form.FullName" />
+                <ValidationMessage For="() => _form.FullName" class="mt-1 text-sm text-red-600" />
+            </div>
+
+            <div>
+                <label for="phone" class="block text-sm font-medium">Mobile number</label>
+                <InputText id="phone" type="tel" autocomplete="tel" class="@InputClass" @bind-Value="_form.Phone" />
+                <ValidationMessage For="() => _form.Phone" class="mt-1 text-sm text-red-600" />
+            </div>
+
+            <div>
+                <label for="email" class="block text-sm font-medium">Email</label>
+                <InputText id="email" type="email" autocomplete="email" class="@InputClass" @bind-Value="_form.Email" />
+                <ValidationMessage For="() => _form.Email" class="mt-1 text-sm text-red-600" />
+            </div>
+
+            <div>
+                <label for="password" class="block text-sm font-medium">Password</label>
+                <InputText id="password" type="password" autocomplete="new-password" class="@InputClass" @bind-Value="_form.Password" />
+                <p class="mt-1 text-xs text-slate-500">At least 8 characters.</p>
+                <ValidationMessage For="() => _form.Password" class="mt-1 text-sm text-red-600" />
+            </div>
+
+            <div>
+                <label for="confirmPassword" class="block text-sm font-medium">Repeat password</label>
+                <InputText id="confirmPassword" type="password" autocomplete="new-password" class="@InputClass" @bind-Value="_form.ConfirmPassword" />
+                <ValidationMessage For="() => _form.ConfirmPassword" class="mt-1 text-sm text-red-600" />
+            </div>
+
+            <button type="submit" disabled="@_busy"
+                    class="w-full rounded-lg bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-50">
+                @(_busy ? "Creating your account…" : "Create account")
+            </button>
+        </EditForm>
+
+        <p class="mt-4 text-center text-sm text-slate-600">
+            Already have an account?
+            <a href="@SignInHref" class="font-medium text-brand-700 hover:underline">Sign in</a>
+        </p>
+    }
+</div>
+
+@code {
+    private const string InputClass =
+        "mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
+
+    [Parameter, SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private readonly SignUpForm _form = new();
+    private bool _busy;
+    private bool _checkEmail;
+    private string? _error;
+    private string? _detail;
+
+    private string Target => SafeRedirect.Normalize(ReturnUrl);
+
+    private string SignInHref =>
+        Target == "/" ? "signin" : $"signin?returnUrl={Uri.EscapeDataString(Target)}";
+
+    protected override void OnInitialized()
+    {
+        if (Auth.IsSignedIn)
+        {
+            Nav.NavigateTo(Target);
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        _error = null;
+        _detail = null;
+
+        var result = await Auth.SignUpAsync(_form.FullName, _form.Phone, _form.Email, _form.Password);
+        if (result.Success && !result.NeedsEmailConfirmation)
+        {
+            Nav.NavigateTo(Target);
+            return;
+        }
+
+        if (result.Success)
+        {
+            _checkEmail = true;
+        }
+        else
+        {
+            _error = result.Message;
+            _detail = result.Detail;
+        }
+
+        _busy = false;
+    }
+}

@@ -1,0 +1,15 @@
+<span class="inline-block shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold @Classes">@BookingText.Label(Status)</span>
+
+@code {
+    [Parameter, EditorRequired] public ReservationStatus Status { get; set; }
+
+    private string Classes => Status switch
+    {
+        ReservationStatus.Pending => "bg-amber-100 text-amber-800",
+        ReservationStatus.Confirmed => "bg-green-100 text-green-800",
+        ReservationStatus.Completed => "bg-sky-100 text-sky-800",
+        ReservationStatus.Cancelled => "bg-slate-200 text-slate-700",
+        ReservationStatus.Rejected => "bg-red-100 text-red-800",
+        _ => "bg-slate-100 text-slate-700",
+    };
+}

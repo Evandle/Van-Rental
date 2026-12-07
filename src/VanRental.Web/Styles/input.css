@@ -1,0 +1,99 @@
+/* Styles/input.css
+   Tailwind v4 input. The Tailwind CLI turns this into wwwroot/css/app.css on every build
+   (see the "Tailwind" target in VanRental.Web.csproj). Never edit wwwroot/css/app.css by hand. */
+
+/* source(none) turns off automatic file scanning, so only the @source lines below are used. */
+@import "tailwindcss" source(none);
+
+/* Where Tailwind looks for class names. Paths are relative to THIS file. */
+@source "../**/*.razor";
+@source "../wwwroot/index.html";
+
+/* Design tokens: gives us classes such as bg-brand-600 and text-brand-700. */
+@theme {
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --color-brand-50: #f0fdfa;
+  --color-brand-100: #ccfbf1;
+  --color-brand-500: #14b8a6;
+  --color-brand-600: #0d9488;
+  --color-brand-700: #0f766e;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+  }
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+  }
+}
+
+/* ---- Blazor loading screen (markup lives in wwwroot/index.html) ---- */
+.loading-progress {
+  position: relative;
+  display: block;
+  width: 8rem;
+  height: 8rem;
+  margin: 20vh auto 1rem auto;
+}
+.loading-progress circle {
+  fill: none;
+  stroke: #e0e0e0;
+  stroke-width: 0.6rem;
+  transform-origin: 50% 50%;
+  transform: rotate(-90deg);
+}
+.loading-progress circle:last-child {
+  stroke: #0d9488;
+  stroke-dasharray: calc(3.141 * var(--blazor-load-percentage, 0%) * 0.8), 500%;
+  transition: stroke-dasharray 0.05s ease-in-out;
+}
+.loading-progress-text {
+  position: absolute;
+  text-align: center;
+  font-weight: bold;
+  inset: calc(20vh + 3.25rem) 0 auto 0.2rem;
+}
+.loading-progress-text:after {
+  content: var(--blazor-load-percentage-text, "Loading");
+}
+
+/* ---- Blazor unhandled-error bar and error boundary ---- */
+#blazor-error-ui {
+  color-scheme: light only;
+  background: lightyellow;
+  bottom: 0;
+  box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+  box-sizing: border-box;
+  display: none;
+  left: 0;
+  padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+  position: fixed;
+  width: 100%;
+  z-index: 1000;
+}
+#blazor-error-ui .dismiss {
+  cursor: pointer;
+  position: absolute;
+  right: 0.75rem;
+  top: 0.5rem;
+}
+.blazor-error-boundary {
+  background: #b32121;
+  padding: 1rem;
+  color: white;
+}
+.blazor-error-boundary::after {
+  content: "An error has occurred.";
+}
+
+/* ---- Form validation classes used by Blazor's EditForm ---- */
+.valid.modified:not([type="checkbox"]) {
+  outline: 1px solid #26b050;
+}
+.invalid {
+  outline: 1px solid #e50000;
+}
+.validation-message {
+  color: #e50000;
+}

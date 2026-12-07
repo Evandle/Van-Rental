@@ -1,0 +1,91 @@
+@page "/admin"
+@inject IAdminDashboardService DashboardData
+
+<PageTitle>Admin dashboard</PageTitle>
+
+<div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+        <h1 class="text-2xl font-bold">Admin dashboard</h1>
+        <p class="mt-1 text-sm text-slate-600">What needs attention today.</p>
+    </div>
+    <button type="button" @onclick="RefreshAsync" disabled="@_refreshing"
+            class="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100 disabled:opacity-50">
+        @(_refreshing ? "Refreshing…" : "Refresh")
+    </button>
+</div>
+
+<div class="mt-6">
+    <AsyncView @ref="_view"
+               TData="AdminStats"
+               Load="DashboardData.GetStatsAsync"
+               LoadingMessage="Loading the dashboard…"
+               EmptyTitle="No data to show"
+               Context="stats">
+
+        <p class="mb-4 text-sm text-slate-500">As of @DateText.Short(stats.AsOf) (Philippine date)</p>
+
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard Title="Pending requests"
+                      Value="@stats.PendingRequests.ToString()"
+                      Hint="@AdminStatsText.OldestPending(stats.OldestPendingDays)"
+                      Tone="@(stats.PendingRequests > 0 ? StatTone.Attention : StatTone.Neutral)"
+                      Href="@AdminMenu.LinkIfAvailable("admin/reservations", "?status=pending")" />
+
+            <StatCard Title="Active rentals"
+                      Value="@stats.ActiveRentals.ToString()"
+                      Hint="Confirmed bookings under way today"
+                      Href="@AdminMenu.LinkIfAvailable("admin/reservations", "?status=confirmed")" />
+
+            <StatCard Title="Pick-ups today"
+                      Value="@stats.PickUpsToday.ToString()"
+                      Hint="Confirmed bookings that start today"
+                      Href="@AdminMenu.LinkIfAvailable("admin/reservations", "?status=confirmed")" />
+
+            <StatCard Title="Returns today"
+                      Value="@stats.ReturnsToday.ToString()"
+                      Hint="Confirmed bookings that end today"
+                      Href="@AdminMenu.LinkIfAvailable("admin/reservations", "?status=confirmed")" />
+
+            <StatCard Title="Upcoming bookings"
+                      Value="@stats.UpcomingConfirmed.ToString()"
+                      Hint="Confirmed, not started yet"
+                      Href="@AdminMenu.LinkIfAvailable("admin/reservations", "?status=confirmed")" />
+
+            <StatCard Title="Needs closing"
+                      Value="@stats.NeedsClosing.ToString()"
+                      Hint="Confirmed bookings whose return date has passed. Mark them completed."
+                      Tone="@(stats.NeedsClosing > 0 ? StatTone.Warning : StatTone.Neutral)"
+                      Href="@AdminMenu.LinkIfAvailable("admin/reservations", "?status=confirmed")" />
+
+            <StatCard Title="Vans available"
+                      Value="@stats.VansAvailable.ToString()"
+                      Hint="@AdminStatsText.VanBreakdown(stats)"
+                      Href="@AdminMenu.LinkIfAvailable("admin/vehicles")" />
+
+            <StatCard Title="Customers"
+                      Value="@stats.Customers.ToString()"
+                      Hint="Registered customer accounts"
+                      Href="@AdminMenu.LinkIfAvailable("admin/customers")" />
+        </div>
+    </AsyncView>
+</div>
+
+@code {
+    private AsyncView<AdminStats>? _view;
+    private bool _refreshing;
+
+    private async Task RefreshAsync()
+    {
+        if (_view is null || _refreshing) return;
+
+        _refreshing = true;
+        try
+        {
+            await _view.ReloadAsync();
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+}

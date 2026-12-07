@@ -1,0 +1,127 @@
+@page "/admin/payments"
+@inject IPaymentAdminService PaymentAdmin
+@inject AppSettings Settings
+
+<PageTitle>Payments</PageTitle>
+
+<h1 class="text-2xl font-bold">Payments</h1>
+<p class="mt-1 text-sm text-slate-600">
+    Every payment recorded by hand. To record one, open a reservation and choose <strong>Payments</strong>.
+</p>
+
+<div class="mt-6">
+    <AsyncView TData="IReadOnlyList<AdminPayment>"
+               Load="PaymentAdmin.GetAllAsync"
+               LoadingMessage="Loading payments…"
+               IsEmpty="@(list => list.Count == 0)"
+               EmptyTitle="No payments recorded yet"
+               EmptyDescription="Payments appear here once you record them against a reservation."
+               Context="items">
+        <EmptyContent>
+            <a href="admin/reservations?status=confirmed" class="font-medium text-brand-700 hover:underline">Go to confirmed reservations</a>
+        </EmptyContent>
+        <ChildContent>
+            @{
+                var shown = AdminPaymentList.Apply(items, Filter, _search);
+            }
+
+            <div class="flex flex-wrap items-end justify-between gap-3">
+                <div role="navigation" aria-label="Filter payments by status" class="flex flex-wrap gap-2">
+                    @foreach (var (tab, label) in Tabs)
+                    {
+                        <a href="admin/payments?status=@AdminPaymentList.ToQuery(tab)"
+                           aria-current="@(Filter == tab ? "page" : null)"
+                           class="rounded-full px-4 py-1.5 text-sm font-medium ring-1 @(Filter == tab ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-100")">
+                            @label (@AdminPaymentList.Count(items, tab))
+                        </a>
+                    }
+                </div>
+                <div>
+                    <label for="search" class="sr-only">Search payments</label>
+                    <input id="search" type="search" placeholder="Search customer, van, reference"
+                           @bind="_search" @bind:event="oninput"
+                           class="w-72 rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                </div>
+            </div>
+
+            @if (shown.Count == 0)
+            {
+                <div class="mt-4"><EmptyState Title="Nothing to show here" Description="Try another tab or a different search." /></div>
+            }
+            else
+            {
+                <div class="mt-4 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+                    <table class="min-w-full divide-y divide-slate-200 text-sm">
+                        <thead class="bg-slate-50 text-left text-slate-600">
+                            <tr>
+                                <th scope="col" class="px-4 py-3 font-medium">Paid on</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Booking</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Customer</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Kind</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Method</th>
+                                <th scope="col" class="px-4 py-3 text-right font-medium">Amount</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Reference</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach (var item in shown)
+                            {
+                                var p = item.Payment;
+                                var signed = PaymentText.Signed(p);
+                                <tr class="@(p.Status == PaymentStatus.Voided ? "text-slate-400" : "")">
+                                    <td class="whitespace-nowrap px-4 py-3">@DateText.Short(p.PaidAt)</td>
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <a href="admin/reservations/@p.ReservationId/payments" class="font-mono text-xs font-medium text-brand-700 hover:underline">
+                                            @BookingReference.Of(p.ReservationId)
+                                        </a>
+                                        <p class="text-xs">@(item.Booking?.VanName ?? "Unknown van")</p>
+                                    </td>
+                                    <td class="px-4 py-3">@(item.Booking?.CustomerName ?? "Unknown customer")</td>
+                                    <td class="px-4 py-3">@PaymentText.Of(p.Kind)</td>
+                                    <td class="px-4 py-3">@PaymentText.Of(p.Method)</td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right font-medium @(p.Status == PaymentStatus.Voided ? "line-through" : (signed < 0 ? "text-red-700" : ""))">
+                                        @MoneyFormat.Format(signed, Settings)
+                                    </td>
+                                    <td class="px-4 py-3">@(p.ReferenceNo ?? "")</td>
+                                    <td class="px-4 py-3">
+                                        <span class="inline-block rounded-full px-2.5 py-1 text-xs font-semibold @(p.Status == PaymentStatus.Recorded ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-600")">
+                                            @PaymentText.Of(p.Status)
+                                        </span>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot class="bg-slate-50">
+                            <tr>
+                                <th scope="row" colspan="5" class="px-4 py-3 text-left font-medium text-slate-600">
+                                    Net of recorded payments (refunds taken off)
+                                </th>
+                                <td class="whitespace-nowrap px-4 py-3 text-right font-bold text-brand-700">
+                                    @MoneyFormat.Format(AdminPaymentList.NetRecorded(shown), Settings)
+                                </td>
+                                <td colspan="2"></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            }
+        </ChildContent>
+    </AsyncView>
+</div>
+
+@code {
+    private static readonly (PaymentFilter Tab, string Label)[] Tabs =
+    [
+        (PaymentFilter.Recorded, "Recorded"),
+        (PaymentFilter.Voided, "Voided"),
+        (PaymentFilter.All, "All"),
+    ];
+
+    [Parameter, SupplyParameterFromQuery(Name = "status")]
+    public string? StatusText { get; set; }
+
+    private string? _search;
+
+    private PaymentFilter Filter => AdminPaymentList.ParseFilter(StatusText);
+}

@@ -1,0 +1,224 @@
+@page "/bookings/{Id:guid}"
+@attribute [Authorize]
+@inject IReservationService Reservations
+@inject TimeProvider Clock
+@inject AppSettings Settings
+
+<PageTitle>Booking details</PageTitle>
+
+<a href="bookings" class="text-sm font-medium text-brand-700 hover:underline">← My bookings</a>
+
+<div class="mt-4">
+    <AsyncView @ref="_view"
+               TData="BookingView"
+               Load="LoadAsync"
+               LoadingMessage="Loading your booking…"
+               EmptyTitle="We could not find that booking"
+               EmptyDescription="It may belong to another account, or the address may be wrong."
+               Context="booking">
+        <EmptyContent>
+            <a href="bookings" class="font-medium text-brand-700 hover:underline">Back to my bookings</a>
+        </EmptyContent>
+        <ChildContent>
+            @{
+                var r = booking.Reservation;
+                var van = booking.Van;
+                var range = new DateRange(r.StartDate, r.EndDate);
+                var hint = BookingTiming.Upcoming(r.Status, r.StartDate, PhilippineTime.Today(Clock));
+                var staffNote = string.IsNullOrWhiteSpace(r.AdminNotes) ? null : r.AdminNotes;
+            }
+
+            @if (_justCancelled && r.Status == ReservationStatus.Cancelled)
+            {
+                <div role="status" class="mb-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+                    Your request has been cancelled.
+                </div>
+            }
+
+            <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h1 class="text-2xl font-bold">@booking.VanName</h1>
+                        <p class="text-sm text-slate-500">
+                            Reference <span class="font-mono font-semibold text-slate-700">@BookingReference.Of(r.Id)</span>
+                        </p>
+                    </div>
+                    <StatusBadge Status="r.Status" />
+                </div>
+
+                <p class="mt-3 text-sm text-slate-700">@BookingText.Explain(r.Status)</p>
+                @if (hint is not null)
+                {
+                    <p class="mt-1 text-sm font-medium text-brand-700">@hint</p>
+                }
+
+                @if (staffNote is not null)
+                {
+                    <div class="mt-4 rounded-lg bg-slate-50 p-3 text-sm">
+                        <p class="font-medium text-slate-700">
+                            @(r.Status == ReservationStatus.Rejected ? "Reason from our staff" : "Note from our staff")
+                        </p>
+                        <p class="mt-1 whitespace-pre-line text-slate-600">@staffNote</p>
+                    </div>
+                }
+
+                <div class="mt-5 grid gap-6 sm:grid-cols-5">
+                    @if (!string.IsNullOrWhiteSpace(van?.ImageUrl))
+                    {
+                        <img src="@van!.ImageUrl" alt="Photo of @van.Name"
+                             class="aspect-[16/10] w-full rounded-xl object-cover sm:col-span-2" />
+                    }
+
+                    <dl class="@(string.IsNullOrWhiteSpace(van?.ImageUrl) ? "sm:col-span-5" : "sm:col-span-3") divide-y divide-slate-100 text-sm">
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Dates</dt>
+                            <dd class="text-right">@DateText.Range(range)</dd>
+                        </div>
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Rental days</dt>
+                            <dd>@r.RentalDays</dd>
+                        </div>
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Daily rate</dt>
+                            <dd>@MoneyFormat.Format(r.DailyRateAtBooking, Settings)</dd>
+                        </div>
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Total</dt>
+                            <dd class="text-lg font-bold text-brand-700">@MoneyFormat.Format(r.TotalAmount, Settings)</dd>
+                        </div>
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Contact phone</dt>
+                            <dd>@r.ContactPhone</dd>
+                        </div>
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Your notes</dt>
+                            <dd class="max-w-[60%] whitespace-pre-line text-right">@(string.IsNullOrWhiteSpace(r.CustomerNotes) ? "None" : r.CustomerNotes)</dd>
+                        </div>
+                        <div class="flex justify-between gap-4 py-2">
+                            <dt class="text-slate-500">Requested</dt>
+                            <dd class="text-right">@DateText.Stamp(r.CreatedAt)</dd>
+                        </div>
+                        @if (r.DecidedAt is { } decidedAt)
+                        {
+                            <div class="flex justify-between gap-4 py-2">
+                                <dt class="text-slate-500">Reviewed by our staff</dt>
+                                <dd class="text-right">@DateText.Stamp(decidedAt)</dd>
+                            </div>
+                        }
+                    </dl>
+                </div>
+
+                @if (van is not null)
+                {
+                    <p class="mt-4 text-xs text-slate-500">
+                        Deposit for this van: @MoneyFormat.Format(van.DepositAmount, Settings).
+                        It is collected by our staff and counts toward your total.
+                    </p>
+                }
+            </div>
+
+            @if (_actionError is not null)
+            {
+                <div role="alert" class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                    @_actionError
+                </div>
+            }
+
+            @if (BookingText.CanCancel(r.Status))
+            {
+                <div class="mt-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+                    @if (_confirming)
+                    {
+                        <p class="font-medium">Cancel this request?</p>
+                        <p class="mt-1 text-sm text-slate-600">This cannot be undone. You can always send a new request.</p>
+                        <div class="mt-3 flex flex-wrap gap-3">
+                            <button type="button" @onclick="CancelAsync" disabled="@_cancelling"
+                                    class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
+                                @(_cancelling ? "Cancelling…" : "Yes, cancel it")
+                            </button>
+                            <button type="button" @onclick="KeepIt" disabled="@_cancelling"
+                                    class="rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100 disabled:opacity-50">
+                                Keep it
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="text-sm text-slate-600">Changed your mind? You can cancel a request while it is still pending.</p>
+                        <button type="button" @onclick="AskToCancel"
+                                class="mt-3 rounded-lg bg-white px-4 py-2 text-sm font-medium text-red-700 ring-1 ring-red-200 hover:bg-red-50">
+                            Cancel this request
+                        </button>
+                    }
+                </div>
+            }
+            else if (r.Status == ReservationStatus.Confirmed)
+            {
+                <p class="mt-4 text-sm text-slate-600">
+                    Need to change or cancel this confirmed booking? Please contact our staff.
+                </p>
+            }
+
+            @if (van is { Status: VehicleStatus.Available } && !BookingList.IsActive(r.Status))
+            {
+                <p class="mt-4">
+                    <a href="reserve/@van.Id"
+                       class="inline-block rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+                        Book this van again
+                    </a>
+                </p>
+            }
+        </ChildContent>
+    </AsyncView>
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private AsyncView<BookingView>? _view;
+    private bool _confirming;
+    private bool _cancelling;
+    private bool _justCancelled;
+    private string? _actionError;
+
+    private Task<BookingView?> LoadAsync() => Reservations.GetMyBookingAsync(Id);
+
+    private void AskToCancel()
+    {
+        _actionError = null;
+        _confirming = true;
+    }
+
+    private void KeepIt() => _confirming = false;
+
+    private async Task CancelAsync()
+    {
+        if (_cancelling) return;   // a double click cancels once
+
+        _cancelling = true;
+        _actionError = null;
+
+        try
+        {
+            await Reservations.CancelMineAsync(Id);
+            _justCancelled = true;
+        }
+        catch (UserFacingException ex)
+        {
+            _actionError = ex.Error.Message;   // for example: it was already confirmed or cancelled
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Cancelling failed: {ex.GetType().Name}: {ex.Message}");
+            _actionError = DbErrorMessages.GenericMessage;
+        }
+        finally
+        {
+            _cancelling = false;
+            _confirming = false;
+        }
+
+        // Show what the database says now, whether or not the cancel worked.
+        if (_view is not null) await _view.ReloadAsync();
+    }
+}

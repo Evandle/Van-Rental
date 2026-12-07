@@ -1,0 +1,77 @@
+@page "/admin/customers"
+@inject ICustomerAdminService CustomerAdmin
+
+<PageTitle>Customers</PageTitle>
+
+<h1 class="text-2xl font-bold">Customers</h1>
+<p class="mt-1 text-sm text-slate-600">Everyone who has created an account, with their booking counts.</p>
+
+<div class="mt-6">
+    <AsyncView TData="IReadOnlyList<CustomerSummary>"
+               Load="CustomerAdmin.GetAllAsync"
+               LoadingMessage="Loading customers…"
+               IsEmpty="@(list => list.Count == 0)"
+               EmptyTitle="No customers yet"
+               EmptyDescription="Accounts appear here as soon as people sign up."
+               Context="customers">
+
+        @{
+            var shown = CustomerAdminList.Apply(customers, _search);
+        }
+
+        <div class="flex flex-wrap items-end justify-between gap-3">
+            <p class="text-sm text-slate-600" aria-live="polite">Showing @shown.Count of @customers.Count customers</p>
+            <div>
+                <label for="search" class="sr-only">Search customers</label>
+                <input id="search" type="search" placeholder="Search name, email or phone"
+                       @bind="_search" @bind:event="oninput"
+                       class="w-72 rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+            </div>
+        </div>
+
+        @if (shown.Count == 0)
+        {
+            <div class="mt-4"><EmptyState Title="No customers match" Description="Try a different name, email or phone number." /></div>
+        }
+        else
+        {
+            <div class="mt-4 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-left text-slate-600">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 font-medium">Name</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Email</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Phone</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Joined</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Bookings</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Active</th>
+                            <th scope="col" class="px-4 py-3"><span class="sr-only">View</span></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach (var c in shown)
+                        {
+                            <tr>
+                                <td class="px-4 py-3 font-medium">@(string.IsNullOrWhiteSpace(c.Profile.FullName) ? "(no name)" : c.Profile.FullName)</td>
+                                <td class="px-4 py-3">@c.Profile.Email</td>
+                                <td class="whitespace-nowrap px-4 py-3">@(c.Profile.Phone ?? "")</td>
+                                <td class="whitespace-nowrap px-4 py-3 text-slate-600">@DateText.Short(PhilippineTime.Today(c.Profile.CreatedAt))</td>
+                                <td class="px-4 py-3 text-right">@c.Bookings</td>
+                                <td class="px-4 py-3 text-right">@c.ActiveBookings</td>
+                                <td class="px-4 py-3 text-right">
+                                    <a href="admin/customers/@c.Profile.Id" class="font-medium text-brand-700 hover:underline">
+                                        View<span class="sr-only"> @c.Profile.FullName</span>
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </AsyncView>
+</div>
+
+@code {
+    private string? _search;
+}

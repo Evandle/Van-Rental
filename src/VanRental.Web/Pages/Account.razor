@@ -1,0 +1,76 @@
+@page "/account"
+@attribute [Authorize]
+@using System.Globalization
+@inject IAuthService Auth
+@inject IProfileService Profiles
+@inject NavigationManager Nav
+
+<PageTitle>My account</PageTitle>
+
+<h1 class="text-2xl font-bold">My account</h1>
+
+<div class="mt-6">
+    <AsyncView TData="Profile"
+               Load="Profiles.GetMineAsync"
+               LoadingMessage="Loading your account…"
+               EmptyTitle="We could not find your profile"
+               EmptyDescription="Please sign out and sign in again. If this keeps happening, contact us."
+               Context="profile">
+        <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <p class="text-lg font-semibold">@(string.IsNullOrWhiteSpace(profile.FullName) ? "(no name yet)" : profile.FullName)</p>
+                    <p class="text-sm text-slate-600">@profile.Email</p>
+                </div>
+                <span class="rounded-full px-3 py-1 text-xs font-semibold @(profile.Role == UserRole.Admin ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700")">
+                    @(profile.Role == UserRole.Admin ? "Admin" : "Customer")
+                </span>
+            </div>
+
+            <dl class="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <div>
+                    <dt class="text-slate-500">Mobile number</dt>
+                    <dd>@(profile.Phone ?? "Not provided")</dd>
+                </div>
+                <div>
+                    <dt class="text-slate-500">Address</dt>
+                    <dd>@(profile.Address ?? "Not provided")</dd>
+                </div>
+                <div>
+                    <dt class="text-slate-500">Member since</dt>
+                    <dd>@profile.CreatedAt.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)</dd>
+                </div>
+            </dl>
+        </div>
+    </AsyncView>
+</div>
+
+<button type="button" @onclick="SignOutAsync" disabled="@_signingOut"
+        class="mt-6 rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100 disabled:opacity-50">
+    @(_signingOut ? "Signing out…" : "Sign out")
+</button>
+@if (_signOutError is not null)
+{
+    <p role="alert" class="mt-2 text-sm text-red-700">@_signOutError</p>
+}
+
+@code {
+    private bool _signingOut;
+    private string? _signOutError;
+
+    private async Task SignOutAsync()
+    {
+        _signingOut = true;
+        _signOutError = null;
+
+        var result = await Auth.SignOutAsync();
+        if (result.Success)
+        {
+            Nav.NavigateTo("signin");
+            return;
+        }
+
+        _signOutError = result.Message;
+        _signingOut = false;
+    }
+}

@@ -1,0 +1,31 @@
+@page "/"
+
+<PageTitle>Van Rental</PageTitle>
+
+<section class="rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
+    <h1 class="text-3xl font-bold tracking-tight text-brand-700">Van Rental</h1>
+    <p class="mt-2 max-w-xl text-slate-600">
+        Browse our vans, check rates and availability, and reserve online.
+    </p>
+
+    <div class="mt-6 flex flex-wrap gap-3">
+        <a href="vans"
+           class="rounded-lg bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700">
+            Browse vans
+        </a>
+        <AuthorizeView>
+            <Authorized>
+                <a href="account"
+                   class="rounded-lg bg-white px-4 py-2 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100">
+                    My account
+                </a>
+            </Authorized>
+            <NotAuthorized>
+                <a href="signup"
+                   class="rounded-lg bg-white px-4 py-2 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100">
+                    Create an account
+                </a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+</section>

@@ -1,0 +1,10 @@
+@inject NavigationManager Nav
+
+@code {
+    // Sends a signed-out visitor to sign-in and remembers where they were going.
+    protected override void OnInitialized()
+    {
+        var destination = "/" + Nav.ToBaseRelativePath(Nav.Uri);
+        Nav.NavigateTo($"signin?returnUrl={Uri.EscapeDataString(destination)}", replace: true);
+    }
+}

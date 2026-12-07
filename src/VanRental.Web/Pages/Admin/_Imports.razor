@@ -1,0 +1,4 @@
+@* Every page in this folder is an admin page: it uses the admin layout and requires the admin role.
+   The guard is a convenience only; the database rules are the real protection. *@
+@layout AdminLayout
+@attribute [Authorize(Roles = Roles.Admin)]

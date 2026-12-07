@@ -1,0 +1,125 @@
+@page "/vans"
+@inject IVehicleService Vehicles
+
+<PageTitle>Our vans</PageTitle>
+
+<h1 class="text-2xl font-bold">Our vans</h1>
+<p class="mt-1 text-sm text-slate-600">Find the right van for your trip. Rates are per day.</p>
+
+<div class="mt-6">
+    <AsyncView TData="IReadOnlyList<Vehicle>"
+               Load="Vehicles.GetCatalogAsync"
+               LoadingMessage="Loading vans…"
+               IsEmpty="@(list => list.Count == 0)"
+               EmptyTitle="No vans are listed right now"
+               EmptyDescription="Please check back soon."
+               Context="vans">
+
+        @{
+            var shown = VanCatalog.Apply(vans, Filter);
+        }
+
+        <div role="search" aria-label="Filter vans"
+             class="grid gap-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:grid-cols-2 lg:grid-cols-5">
+            <div class="sm:col-span-2 lg:col-span-1">
+                <label for="search" class="block text-sm font-medium">Search by name</label>
+                <input id="search" type="search" placeholder="For example Hiace"
+                       @bind="_search" @bind:event="oninput" class="@FieldClass" />
+            </div>
+
+            <div>
+                <label for="seats" class="block text-sm font-medium">Seats</label>
+                <select id="seats" @bind="_minSeats" class="@FieldClass">
+                    <option value="">Any number</option>
+                    @foreach (var seats in VanCatalog.SeatChoices(vans))
+                    {
+                        <option value="@seats">@seats or more</option>
+                    }
+                </select>
+            </div>
+
+            <div>
+                <label for="transmission" class="block text-sm font-medium">Transmission</label>
+                <select id="transmission" @bind="_transmission" class="@FieldClass">
+                    <option value="">Any</option>
+                    <option value="@TransmissionType.Manual">Manual</option>
+                    <option value="@TransmissionType.Automatic">Automatic</option>
+                </select>
+            </div>
+
+            <div>
+                <label for="minRate" class="block text-sm font-medium">Lowest price per day</label>
+                <input id="minRate" type="number" min="0" step="100" inputmode="numeric" placeholder="No minimum"
+                       @bind="_minRate" @bind:event="onchange" class="@FieldClass" />
+            </div>
+
+            <div>
+                <label for="maxRate" class="block text-sm font-medium">Highest price per day</label>
+                <input id="maxRate" type="number" min="0" step="100" inputmode="numeric" placeholder="No maximum"
+                       @bind="_maxRate" @bind:event="onchange" class="@FieldClass" />
+            </div>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-slate-600" aria-live="polite">
+                Showing @shown.Count of @vans.Count vans
+            </p>
+            @if (!Filter.IsEmpty)
+            {
+                <button type="button" @onclick="ClearFilters"
+                        class="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100">
+                    Clear filters
+                </button>
+            }
+        </div>
+
+        @if (Filter.HasConflictingPrices)
+        {
+            <p class="mt-2 text-sm text-amber-700">The lowest price is higher than the highest price, so no van can match.</p>
+        }
+
+        @if (shown.Count == 0)
+        {
+            <div class="mt-4">
+                <EmptyState Title="No vans match your filters"
+                            Description="Try fewer filters or a wider price range.">
+                    <button type="button" @onclick="ClearFilters"
+                            class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+                        Clear filters
+                    </button>
+                </EmptyState>
+            </div>
+        }
+        else
+        {
+            <ul class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                @foreach (var van in shown)
+                {
+                    <li><VanCard Van="van" ReserveUrl="@($"reserve/{van.Id}")" /></li>
+                }
+            </ul>
+        }
+    </AsyncView>
+</div>
+
+@code {
+    private const string FieldClass =
+        "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
+
+    private string? _search;
+    private int? _minSeats;
+    private TransmissionType? _transmission;
+    private decimal? _minRate;
+    private decimal? _maxRate;
+
+    private VanFilter Filter => new(_search, _minSeats, _transmission, _minRate, _maxRate);
+
+    private void ClearFilters()
+    {
+        _search = null;
+        _minSeats = null;
+        _transmission = null;
+        _minRate = null;
+        _maxRate = null;
+    }
+}

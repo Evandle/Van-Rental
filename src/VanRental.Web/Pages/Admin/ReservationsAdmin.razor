@@ -1,0 +1,114 @@
+@page "/admin/reservations"
+@inject IReservationAdminService Admin
+@inject AppSettings Settings
+
+<PageTitle>Reservations</PageTitle>
+
+<h1 class="text-2xl font-bold">Reservations</h1>
+<p class="mt-1 text-sm text-slate-600">Review requests, confirm bookings and close finished rentals.</p>
+
+<div class="mt-6">
+    <AsyncView TData="IReadOnlyList<AdminBooking>"
+               Load="Admin.GetAllAsync"
+               LoadingMessage="Loading reservations…"
+               IsEmpty="@(list => list.Count == 0)"
+               EmptyTitle="No reservations yet"
+               EmptyDescription="Requests from customers will appear here."
+               Context="items">
+
+        @{
+            var shown = AdminReservationList.Apply(items, Filter, _search);
+        }
+
+        <div class="flex flex-wrap items-end justify-between gap-3">
+            <div role="navigation" aria-label="Filter reservations by status" class="flex flex-wrap gap-2">
+                @foreach (var (tab, label) in Tabs)
+                {
+                    <a href="admin/reservations?status=@AdminReservationList.ToQuery(tab)"
+                       aria-current="@(Filter == tab ? "page" : null)"
+                       class="rounded-full px-4 py-1.5 text-sm font-medium ring-1 @(Filter == tab ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-100")">
+                        @label (@AdminReservationList.Count(items, tab))
+                    </a>
+                }
+            </div>
+            <div>
+                <label for="search" class="sr-only">Search reservations</label>
+                <input id="search" type="search" placeholder="Search customer, van or reference"
+                       @bind="_search" @bind:event="oninput"
+                       class="w-72 rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+            </div>
+        </div>
+
+        @if (shown.Count == 0)
+        {
+            <div class="mt-4">
+                <EmptyState Title="@(Filter == ReservationFilter.Pending ? "No requests are waiting" : "Nothing to show here")"
+                            Description="@(Filter == ReservationFilter.Pending ? "New requests from customers will appear in this list." : "Try another tab or a different search.")" />
+            </div>
+        }
+        else
+        {
+            <div class="mt-4 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-left text-slate-600">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 font-medium">Ref</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Customer</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Van</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Dates</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Total</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Status</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Requested</th>
+                            <th scope="col" class="px-4 py-3"><span class="sr-only">Review</span></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach (var item in shown)
+                        {
+                            var r = item.Reservation;
+                            <tr>
+                                <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">@BookingReference.Of(r.Id)</td>
+                                <td class="px-4 py-3">
+                                    <p class="font-medium">@item.CustomerName</p>
+                                    <p class="text-xs text-slate-500">@r.ContactPhone</p>
+                                </td>
+                                <td class="px-4 py-3">@item.VanName</td>
+                                <td class="whitespace-nowrap px-4 py-3">
+                                    @DateText.Range(new DateRange(r.StartDate, r.EndDate))
+                                    <span class="text-xs text-slate-500">(@DateText.Days(r.RentalDays))</span>
+                                </td>
+                                <td class="whitespace-nowrap px-4 py-3 font-medium">@MoneyFormat.Format(r.TotalAmount, Settings)</td>
+                                <td class="px-4 py-3"><StatusBadge Status="r.Status" /></td>
+                                <td class="whitespace-nowrap px-4 py-3 text-slate-600">@DateText.Short(PhilippineTime.Today(r.CreatedAt))</td>
+                                <td class="px-4 py-3 text-right">
+                                    <a href="admin/reservations/@r.Id" class="font-medium text-brand-700 hover:underline">
+                                        Review<span class="sr-only"> @BookingReference.Of(r.Id)</span>
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </AsyncView>
+</div>
+
+@code {
+    private static readonly (ReservationFilter Tab, string Label)[] Tabs =
+    [
+        (ReservationFilter.Pending, "Pending"),
+        (ReservationFilter.Confirmed, "Confirmed"),
+        (ReservationFilter.Completed, "Completed"),
+        (ReservationFilter.Cancelled, "Cancelled"),
+        (ReservationFilter.Rejected, "Rejected"),
+        (ReservationFilter.All, "All"),
+    ];
+
+    [Parameter, SupplyParameterFromQuery(Name = "status")]
+    public string? StatusText { get; set; }
+
+    private string? _search;
+
+    private ReservationFilter Filter => AdminReservationList.ParseFilter(StatusText);
+}
