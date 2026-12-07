@@ -1,0 +1,78 @@
+@typeparam TData
+
+@if (_loading)
+{
+    <LoadingState Message="@LoadingMessage" />
+}
+else if (_error is not null)
+{
+    <ErrorState Message="@_error" OnRetry="ReloadAsync" />
+}
+else if (_data is null || (IsEmpty?.Invoke(_data) ?? false))
+{
+    if (EmptyContent is not null)
+    {
+        <EmptyState Title="@EmptyTitle" Description="@EmptyDescription">@EmptyContent</EmptyState>
+    }
+    else
+    {
+        <EmptyState Title="@EmptyTitle" Description="@EmptyDescription" />
+    }
+}
+else
+{
+    @ChildContent(_data)
+}
+
+@code {
+    /// <summary>Loads the data. Services throw UserFacingException with a plain message on failure.</summary>
+    [Parameter, EditorRequired] public Func<Task<TData?>> Load { get; set; } = default!;
+
+    /// <summary>What to show once data has loaded.</summary>
+    [Parameter, EditorRequired] public RenderFragment<TData> ChildContent { get; set; } = default!;
+
+    /// <summary>Optional: returns true when the loaded data counts as empty (for example, a list with no items).</summary>
+    [Parameter] public Func<TData, bool>? IsEmpty { get; set; }
+
+    [Parameter] public string LoadingMessage { get; set; } = "Loading…";
+    [Parameter] public string EmptyTitle { get; set; } = "Nothing here yet";
+    [Parameter] public string? EmptyDescription { get; set; }
+
+    /// <summary>Optional action shown inside the empty state.</summary>
+    [Parameter] public RenderFragment? EmptyContent { get; set; }
+
+    private bool _loading = true;
+    private string? _error;
+    private TData? _data;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    public Task ReloadAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        StateHasChanged();
+
+        try
+        {
+            _data = await Load();
+        }
+        catch (UserFacingException ex)
+        {
+            _data = default;
+            _error = ex.Error.Message;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Loading failed: {ex.GetType().Name}: {ex.Message}");
+            _data = default;
+            _error = DbErrorMessages.GenericMessage;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}
