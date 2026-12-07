@@ -1,0 +1,25 @@
+# ---- .NET build output ----
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+*.suo
+.vs/
+*.log
+
+# ---- Tailwind: the downloaded CLI and the stylesheet it generates on every build ----
+/tools/tailwindcss.exe
+/tools/tailwindcss
+/src/VanRental.Web/wwwroot/css/app.css
+
+# ---- Local settings holding your own Supabase project URL and publishable key ----
+# (The publishable key is public by design, but it still stays out of the repository.)
+/src/VanRental.Web/wwwroot/appsettings.Development.json
+/src/VanRental.Web/wwwroot/appsettings.Production.json
+
+# ---- Editors and operating systems ----
+.vscode/*
+.idea/
+.DS_Store
+Thumbs.db
