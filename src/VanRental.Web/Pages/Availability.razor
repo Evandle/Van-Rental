@@ -1,0 +1,238 @@
+@page "/availability"
+@inject IAvailabilityService Checker
+@inject NavigationManager Nav
+@inject TimeProvider Clock
+@inject AppSettings Settings
+
+<PageTitle>Check availability</PageTitle>
+
+<h1 class="text-2xl font-bold">Check availability</h1>
+<p class="mt-1 text-sm text-slate-600">
+    Choose your pick-up and return dates to see which vans are free and what the rental would cost.
+</p>
+
+<form @onsubmit="SubmitAsync" @onsubmit:preventDefault
+      class="mt-6 grid gap-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:grid-cols-3 sm:items-end">
+    <div>
+        <label for="start" class="block text-sm font-medium">Pick-up date</label>
+        <input id="start" type="date" min="@_minDate" @bind="_start" @bind:after="OnStartChanged" class="@FieldClass" />
+    </div>
+
+    <div>
+        <label for="end" class="block text-sm font-medium">Return date</label>
+        <input id="end" type="date" min="@(_start?.ToDb() ?? _minDate)" @bind="_end" class="@FieldClass" />
+    </div>
+
+    <button type="submit" disabled="@_loading"
+            class="rounded-lg bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-50">
+        @(_loading ? "Checking…" : "Check availability")
+    </button>
+</form>
+<p class="mt-2 text-xs text-slate-500">Both the pick-up day and the return day count as rental days.</p>
+
+@if (_formError is not null)
+{
+    <div role="alert" class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        @_formError
+    </div>
+}
+
+<div class="mt-6" aria-live="polite">
+    @if (_loading)
+    {
+        <LoadingState Message="Checking availability…" />
+    }
+    else if (_loadError is not null)
+    {
+        <ErrorState Message="@_loadError" OnRetry="RunCheckAsync" />
+    }
+    else if (_result is { } result)
+    {
+        <h2 class="text-lg font-semibold">
+            @(result.Available.Count == 1 ? "1 van is" : $"{result.Available.Count} vans are") available
+        </h2>
+        <p class="text-sm text-slate-600">
+            @DateText.Range(result.Range) (@DateText.Days(result.Days))
+        </p>
+
+        @if (result.Available.Count == 0)
+        {
+            <div class="mt-4">
+                <EmptyState Title="No vans are available for these dates"
+                            Description="Try different dates or a shorter rental.">
+                    <a href="vans" class="font-medium text-brand-700 hover:underline">See all our vans</a>
+                </EmptyState>
+            </div>
+        }
+        else
+        {
+            <ul class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                @foreach (var item in result.Available)
+                {
+                    <li>
+                        <VanCard Van="item.Van" ReserveUrl="@ReserveUrl(item.Van, result.Range)">
+                            <Footer>
+                                <div class="rounded-lg bg-brand-50 p-3">
+                                    <p class="text-sm text-slate-600">
+                                        @DateText.Days(item.Days) × @MoneyFormat.Format(item.Van.DailyRate, Settings)
+                                    </p>
+                                    <p class="mt-0.5">
+                                        <span class="text-lg font-bold text-brand-700">@MoneyFormat.Format(item.Total, Settings)</span>
+                                        <span class="text-sm text-slate-500">total</span>
+                                    </p>
+                                </div>
+                            </Footer>
+                        </VanCard>
+                    </li>
+                }
+            </ul>
+        }
+
+        @if (result.UnavailableCount > 0)
+        {
+            <p class="mt-4 text-sm text-slate-500">
+                @(result.UnavailableCount == 1 ? "1 other van is" : $"{result.UnavailableCount} other vans are") not available for these dates.
+            </p>
+        }
+    }
+    else if (_formError is null)
+    {
+        <EmptyState Title="Choose your dates"
+                    Description="Pick a pick-up date and a return date, then press Check availability." />
+    }
+</div>
+
+@code {
+    private const string FieldClass =
+        "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
+
+    [Parameter, SupplyParameterFromQuery(Name = "start")]
+    public string? StartText { get; set; }
+
+    [Parameter, SupplyParameterFromQuery(Name = "end")]
+    public string? EndText { get; set; }
+
+    private DateOnly? _start;
+    private DateOnly? _end;
+    private string _minDate = string.Empty;
+    private bool _loading;
+    private string? _formError;
+    private string? _loadError;
+    private AvailabilityResult? _result;
+    private string? _lastKey;
+
+    protected override void OnInitialized() =>
+        _minDate = PhilippineTime.Today(Clock).ToDb();
+
+    // The address is the single source of truth: a search changes it, and this runs the check.
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{StartText}|{EndText}";
+        if (key == _lastKey) return;
+        _lastKey = key;
+
+        _formError = null;
+        _loadError = null;
+        _result = null;
+
+        if (string.IsNullOrWhiteSpace(StartText) && string.IsNullOrWhiteSpace(EndText))
+        {
+            _start = null;
+            _end = null;
+            return;
+        }
+
+        _start = ParseDate(StartText);
+        _end = ParseDate(EndText);
+        if (_start is null || _end is null)
+        {
+            _formError = "Please choose both a pick-up date and a return date.";
+            return;
+        }
+
+        await RunCheckAsync();
+    }
+
+    // Choosing a pick-up date fills in the return date when it is empty or earlier.
+    private void OnStartChanged()
+    {
+        if (_start is { } start && (_end is null || _end < start))
+        {
+            _end = start;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        _formError = null;
+
+        if (_start is not { } start || _end is not { } end)
+        {
+            _formError = "Please choose both a pick-up date and a return date.";
+            return;
+        }
+
+        var problem = RentalDates.Validate(start, end, PhilippineTime.Today(Clock));
+        if (problem is not null)
+        {
+            _formError = problem;
+            _result = null;
+            return;
+        }
+
+        var url = $"availability?start={start.ToDb()}&end={end.ToDb()}";
+        if (string.Equals(Nav.ToBaseRelativePath(Nav.Uri), url, StringComparison.OrdinalIgnoreCase))
+        {
+            await RunCheckAsync();   // same address: check again
+        }
+        else
+        {
+            Nav.NavigateTo(url);     // OnParametersSetAsync runs the check
+        }
+    }
+
+    private async Task RunCheckAsync()
+    {
+        if (_start is not { } start || _end is not { } end) return;
+
+        var problem = RentalDates.Validate(start, end, PhilippineTime.Today(Clock));
+        if (problem is not null)
+        {
+            _formError = problem;
+            _result = null;
+            return;
+        }
+
+        _loading = true;
+        _loadError = null;
+        _formError = null;
+        _result = null;
+
+        try
+        {
+            _result = await Checker.CheckAsync(start, end);
+        }
+        catch (UserFacingException ex)
+        {
+            _loadError = ex.Error.Message;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Checking availability failed: {ex.GetType().Name}: {ex.Message}");
+            _loadError = DbErrorMessages.GenericMessage;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static DateOnly? ParseDate(string? text) =>
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var date)
+            ? date
+            : null;
+
+    private static string ReserveUrl(Vehicle van, DateRange range) =>
+        $"reserve/{van.Id}?start={range.Start.ToDb()}&end={range.End.ToDb()}";
+}
