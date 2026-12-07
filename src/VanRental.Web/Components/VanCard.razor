@@ -1,0 +1,71 @@
+@inject AppSettings Settings
+
+<article class="flex h-full flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+    @if (!string.IsNullOrWhiteSpace(Van.ImageUrl))
+    {
+        <img src="@Van.ImageUrl" alt="Photo of @Van.Name" loading="lazy"
+             class="aspect-[16/10] w-full object-cover" />
+    }
+    else
+    {
+        <div class="flex aspect-[16/10] w-full items-center justify-center bg-slate-100 text-sm text-slate-500">
+            No photo yet
+        </div>
+    }
+
+    <div class="flex flex-1 flex-col p-4">
+        <div class="flex items-start justify-between gap-2">
+            <h2 class="text-lg font-semibold leading-snug">@Van.Name</h2>
+            @if (Van.Status == VehicleStatus.Maintenance)
+            {
+                <span class="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                    Currently unavailable
+                </span>
+            }
+        </div>
+
+        <ul class="mt-2 flex flex-wrap gap-2 text-xs text-slate-700">
+            <li class="rounded-full bg-slate-100 px-2.5 py-1">@Van.Seats seats</li>
+            <li class="rounded-full bg-slate-100 px-2.5 py-1">@DisplayText.Of(Van.Transmission)</li>
+            <li class="rounded-full bg-slate-100 px-2.5 py-1">@DisplayText.Of(Van.FuelType)</li>
+        </ul>
+
+        @if (!string.IsNullOrWhiteSpace(Van.Description))
+        {
+            <p class="mt-3 line-clamp-2 text-sm text-slate-600">@Van.Description</p>
+        }
+
+        @if (Footer is not null)
+        {
+            <div class="mt-4">@Footer</div>
+        }
+
+        <div class="mt-auto flex items-end justify-between gap-3 pt-4">
+            <div>
+                <p>
+                    <span class="text-xl font-bold text-brand-700">@MoneyFormat.Format(Van.DailyRate, Settings)</span>
+                    <span class="text-sm text-slate-500">/ day</span>
+                </p>
+                <p class="text-xs text-slate-500">Deposit @MoneyFormat.Format(Van.DepositAmount, Settings)</p>
+            </div>
+
+            @if (!string.IsNullOrEmpty(ReserveUrl) && Van.Status == VehicleStatus.Available)
+            {
+                <a href="@ReserveUrl"
+                   class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+                    Reserve
+                </a>
+            }
+        </div>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public Vehicle Van { get; set; } = default!;
+
+    /// <summary>Where the Reserve button goes. When empty, no button is shown.</summary>
+    [Parameter] public string? ReserveUrl { get; set; }
+
+    /// <summary>Optional extra content above the price row, for example a total for chosen dates.</summary>
+    [Parameter] public RenderFragment? Footer { get; set; }
+}
