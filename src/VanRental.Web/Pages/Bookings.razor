@@ -1,0 +1,105 @@
+@page "/bookings"
+@attribute [Authorize]
+@inject IReservationService Reservations
+@inject TimeProvider Clock
+@inject AppSettings Settings
+
+<PageTitle>My bookings</PageTitle>
+
+<h1 class="text-2xl font-bold">My bookings</h1>
+<p class="mt-1 text-sm text-slate-600">Follow your reservation requests and see what has been confirmed.</p>
+
+<div class="mt-6">
+    <AsyncView TData="IReadOnlyList<BookingView>"
+               Load="Reservations.GetMyBookingsAsync"
+               LoadingMessage="Loading your bookings…"
+               IsEmpty="@(list => list.Count == 0)"
+               EmptyTitle="You have no bookings yet"
+               EmptyDescription="When you request a van, it will show up here."
+               Context="bookings">
+        <EmptyContent>
+            <a href="vans" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+                Browse vans
+            </a>
+        </EmptyContent>
+        <ChildContent>
+            @{
+                var today = PhilippineTime.Today(Clock);
+                var shown = BookingList.Apply(bookings, _tab);
+            }
+
+            <div role="group" aria-label="Filter bookings" class="flex flex-wrap gap-2">
+                @foreach (var (tab, label) in Tabs)
+                {
+                    <button type="button" aria-pressed="@(_tab == tab ? "true" : "false")" @onclick="() => _tab = tab"
+                            class="rounded-full px-4 py-1.5 text-sm font-medium ring-1 @(_tab == tab ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-100")">
+                        @label (@BookingList.Count(bookings, tab))
+                    </button>
+                }
+            </div>
+
+            @if (shown.Count == 0)
+            {
+                <div class="mt-4">
+                    <EmptyState Title="@(_tab == BookingTab.Active ? "No active bookings" : "No past bookings")"
+                                Description="@(_tab == BookingTab.Active ? "Pending and confirmed bookings appear here." : "Finished, cancelled and rejected bookings appear here.")" />
+                </div>
+            }
+            else
+            {
+                <ul class="mt-4 space-y-3">
+                    @foreach (var booking in shown)
+                    {
+                        var r = booking.Reservation;
+                        var hint = BookingTiming.Upcoming(r.Status, r.StartDate, today);
+                        <li>
+                            <a href="bookings/@r.Id"
+                               class="flex gap-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 hover:ring-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                @if (!string.IsNullOrWhiteSpace(booking.Van?.ImageUrl))
+                                {
+                                    <img src="@booking.Van!.ImageUrl" alt="" loading="lazy"
+                                         class="hidden h-20 w-28 shrink-0 rounded-xl object-cover sm:block" />
+                                }
+                                else
+                                {
+                                    <div class="hidden h-20 w-28 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-500 sm:flex">
+                                        No photo
+                                    </div>
+                                }
+
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <h2 class="truncate font-semibold">@booking.VanName</h2>
+                                        <StatusBadge Status="r.Status" />
+                                    </div>
+                                    <p class="mt-1 text-sm text-slate-600">
+                                        @DateText.Range(new DateRange(r.StartDate, r.EndDate)) (@DateText.Days(r.RentalDays))
+                                    </p>
+                                    @if (hint is not null)
+                                    {
+                                        <p class="text-sm font-medium text-brand-700">@hint</p>
+                                    }
+                                    <p class="mt-1 text-sm">
+                                        <span class="font-semibold text-brand-700">@MoneyFormat.Format(r.TotalAmount, Settings)</span>
+                                        <span class="text-slate-400">· Ref @BookingReference.Of(r.Id)</span>
+                                    </p>
+                                </div>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            }
+        </ChildContent>
+    </AsyncView>
+</div>
+
+@code {
+    private static readonly (BookingTab Tab, string Label)[] Tabs =
+    [
+        (BookingTab.All, "All"),
+        (BookingTab.Active, "Active"),
+        (BookingTab.Past, "Past"),
+    ];
+
+    private BookingTab _tab = BookingTab.All;
+}
