@@ -1,0 +1,339 @@
+@page "/admin/reservations/{Id:guid}/payments"
+@inject IPaymentAdminService PaymentAdmin
+@inject TimeProvider Clock
+@inject AppSettings Settings
+
+<PageTitle>Payments</PageTitle>
+
+<a href="admin/reservations/@Id" class="text-sm font-medium text-brand-700 hover:underline">← Back to the reservation</a>
+
+<div class="mt-4">
+    <AsyncView @ref="_view"
+               TData="ReservationPaymentsData"
+               Load="LoadAsync"
+               LoadingMessage="Loading payments…"
+               EmptyTitle="We could not find that reservation"
+               EmptyDescription="It may have been removed, or the address may be wrong."
+               Context="data">
+        <EmptyContent>
+            <a href="admin/reservations" class="font-medium text-brand-700 hover:underline">Back to reservations</a>
+        </EmptyContent>
+        <ChildContent>
+            @{
+                var r = data.Booking.Reservation;
+                var overpaid = data.BalanceDue < 0;
+            }
+
+            @if (_banner is not null)
+            {
+                <div role="status" class="mb-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">@_banner</div>
+            }
+
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h1 class="text-2xl font-bold">Payments</h1>
+                    <p class="text-sm text-slate-600">
+                        @data.Booking.VanName for @data.Booking.CustomerName
+                        · ref <span class="font-mono font-semibold">@BookingReference.Of(r.Id)</span>
+                    </p>
+                </div>
+                <StatusBadge Status="r.Status" />
+            </div>
+
+            <div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                    <p class="text-sm text-slate-600">Booking total</p>
+                    <p class="mt-1 text-2xl font-bold text-brand-700">@MoneyFormat.Format(r.TotalAmount, Settings)</p>
+                    <p class="text-xs text-slate-500">@DateText.Days(r.RentalDays) × @MoneyFormat.Format(r.DailyRateAtBooking, Settings)</p>
+                </div>
+                <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                    <p class="text-sm text-slate-600">Paid so far</p>
+                    <p class="mt-1 text-2xl font-bold text-brand-700">@MoneyFormat.Format(data.AmountPaid, Settings)</p>
+                    <p class="text-xs text-slate-500">Deposits and payments, minus refunds</p>
+                </div>
+                <div class="rounded-2xl p-4 shadow-sm ring-1 @(data.BalanceDue > 0 ? "bg-amber-50 ring-amber-200" : "bg-white ring-slate-200")">
+                    <p class="text-sm text-slate-600">@(overpaid ? "Overpaid by" : "Balance due")</p>
+                    <p class="mt-1 text-2xl font-bold @(data.BalanceDue > 0 ? "text-amber-800" : "text-brand-700")">
+                        @MoneyFormat.Format(Math.Abs(data.BalanceDue), Settings)
+                    </p>
+                    @if (overpaid)
+                    {
+                        <p class="text-xs text-slate-500">A deposit held on top of the total shows like this until it is refunded.</p>
+                    }
+                </div>
+                <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                    <p class="text-sm text-slate-600">Payment status</p>
+                    <p class="mt-1 text-2xl font-bold @(data.State == PaymentState.Paid ? "text-green-700" : data.State == PaymentState.Partial ? "text-amber-800" : "text-slate-700")">
+                        @PaymentText.Of(data.State)
+                    </p>
+                </div>
+            </div>
+
+            <div class="mt-6 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <caption class="sr-only">Payments for this reservation</caption>
+                    <thead class="bg-slate-50 text-left text-slate-600">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 font-medium">Paid on</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Kind</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Method</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Amount</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Reference and notes</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Status</th>
+                            <th scope="col" class="px-4 py-3"><span class="sr-only">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @if (data.Payments.Count == 0)
+                        {
+                            <tr><td colspan="7" class="px-4 py-6 text-center text-slate-500">No payments recorded yet.</td></tr>
+                        }
+                        @foreach (var p in data.Payments)
+                        {
+                            var signed = PaymentText.Signed(p);
+                            <tr class="@(p.Status == PaymentStatus.Voided ? "text-slate-400" : "")">
+                                <td class="whitespace-nowrap px-4 py-3">@DateText.Short(p.PaidAt)</td>
+                                <td class="px-4 py-3">@PaymentText.Of(p.Kind)</td>
+                                <td class="px-4 py-3">@PaymentText.Of(p.Method)</td>
+                                <td class="whitespace-nowrap px-4 py-3 text-right font-medium @(p.Status == PaymentStatus.Voided ? "line-through" : (signed < 0 ? "text-red-700" : ""))">
+                                    @MoneyFormat.Format(signed, Settings)
+                                </td>
+                                <td class="px-4 py-3">
+                                    @if (!string.IsNullOrWhiteSpace(p.ReferenceNo)) { <p>@p.ReferenceNo</p> }
+                                    @if (!string.IsNullOrWhiteSpace(p.Notes)) { <p class="text-xs text-slate-500">@p.Notes</p> }
+                                </td>
+                                <td class="px-4 py-3">
+                                    <span class="inline-block rounded-full px-2.5 py-1 text-xs font-semibold @(p.Status == PaymentStatus.Recorded ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-600")">
+                                        @PaymentText.Of(p.Status)
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3 text-right">
+                                    @if (p.Status == PaymentStatus.Recorded)
+                                    {
+                                        <button type="button" @onclick="() => StartVoid(p.Id)" disabled="@_busy"
+                                                class="font-medium text-red-700 hover:underline disabled:opacity-50">
+                                            Void<span class="sr-only"> this payment</span>
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @if (_voidId is { } voidId)
+            {
+                <div class="mt-4 rounded-2xl border border-red-200 bg-red-50 p-5">
+                    <p class="font-medium text-red-900">Void this payment?</p>
+                    <p class="mt-1 text-sm text-red-800">
+                        It stays on record, marked as voided, and no longer counts toward the amount paid. This cannot be undone.
+                        To correct a wrong amount, void it and record the right one.
+                    </p>
+                    <label for="voidReason" class="mt-3 block text-sm font-medium text-red-900">Reason (optional)</label>
+                    <input id="voidReason" @bind="_voidReason" @bind:event="oninput" maxlength="300"
+                           class="mt-1 block w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/30" />
+                    @if (_voidError is not null)
+                    {
+                        <p role="alert" class="mt-2 text-sm text-red-700">@_voidError</p>
+                    }
+                    <div class="mt-3 flex gap-3">
+                        <button type="button" @onclick="() => VoidAsync(voidId)" disabled="@_busy"
+                                class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
+                            @(_busy ? "Voiding…" : "Yes, void it")
+                        </button>
+                        <button type="button" @onclick="CancelVoid" disabled="@_busy"
+                                class="rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100">
+                            Keep it
+                        </button>
+                    </div>
+                </div>
+            }
+
+            <form @onsubmit="() => RecordAsync(data)" @onsubmit:preventDefault novalidate
+                  class="mt-6 space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+                <h2 class="text-lg font-semibold">Record a payment</h2>
+
+                @if (_formError is not null)
+                {
+                    <div role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">@_formError</div>
+                }
+
+                <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                        <label for="kind" class="block text-sm font-medium">Kind</label>
+                        <select id="kind" @bind="_kind" class="@FieldClass">
+                            <option value="@PaymentKind.Deposit">Deposit</option>
+                            <option value="@PaymentKind.RentalPayment">Rental payment</option>
+                            <option value="@PaymentKind.Refund">Refund</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="method" class="block text-sm font-medium">Method</label>
+                        <select id="method" @bind="_method" class="@FieldClass">
+                            <option value="@PaymentMethod.Cash">Cash</option>
+                            <option value="@PaymentMethod.BankTransfer">Bank transfer</option>
+                            <option value="@PaymentMethod.EWallet">E-wallet</option>
+                            <option value="@PaymentMethod.Other">Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="amount" class="block text-sm font-medium">Amount</label>
+                        <input id="amount" type="number" min="0" step="0.01" inputmode="decimal" @bind="_amount" @bind:event="oninput"
+                               class="@FieldClass" aria-invalid="@(HasError("amount") ? "true" : null)" />
+                        @if (HasError("amount")) { <p role="alert" class="mt-1 text-sm text-red-600">@ErrorFor("amount")</p> }
+                    </div>
+                    <div>
+                        <label for="paidAt" class="block text-sm font-medium">Paid on</label>
+                        <input id="paidAt" type="date" max="@_today" @bind="_paidAt" class="@FieldClass"
+                               aria-invalid="@(HasError("date") ? "true" : null)" />
+                        @if (HasError("date")) { <p role="alert" class="mt-1 text-sm text-red-600">@ErrorFor("date")</p> }
+                    </div>
+                </div>
+
+                @if (_amount is > 0)
+                {
+                    <p class="text-sm text-slate-600" aria-live="polite">
+                        Balance after this entry:
+                        <strong>@MoneyFormat.Format(PaymentRules.BalanceAfter(r.TotalAmount, data.AmountPaid, _kind, _amount.Value), Settings)</strong>
+                    </p>
+                }
+
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="reference" class="block text-sm font-medium">Reference number <span class="font-normal text-slate-500">(optional)</span></label>
+                        <input id="reference" @bind="_reference" maxlength="100" class="@FieldClass" placeholder="Receipt or transfer number"
+                               aria-invalid="@(HasError("reference") ? "true" : null)" />
+                        @if (HasError("reference")) { <p role="alert" class="mt-1 text-sm text-red-600">@ErrorFor("reference")</p> }
+                    </div>
+                    <div>
+                        <label for="notes" class="block text-sm font-medium">Notes <span class="font-normal text-slate-500">(optional)</span></label>
+                        <input id="notes" @bind="_notes" maxlength="1000" class="@FieldClass"
+                               aria-invalid="@(HasError("notes") ? "true" : null)" />
+                        @if (HasError("notes")) { <p role="alert" class="mt-1 text-sm text-red-600">@ErrorFor("notes")</p> }
+                    </div>
+                </div>
+
+                <button type="submit" disabled="@_busy"
+                        class="rounded-lg bg-brand-600 px-5 py-2.5 font-medium text-white hover:bg-brand-700 disabled:opacity-50">
+                    @(_busy ? "Saving…" : "Record payment")
+                </button>
+            </form>
+        </ChildContent>
+    </AsyncView>
+</div>
+
+@code {
+    private const string FieldClass =
+        "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
+
+    [Parameter] public Guid Id { get; set; }
+
+    private AsyncView<ReservationPaymentsData>? _view;
+
+    private PaymentKind _kind = PaymentKind.Deposit;
+    private PaymentMethod _method = PaymentMethod.Cash;
+    private decimal? _amount;
+    private DateOnly? _paidAt;
+    private string? _reference;
+    private string? _notes;
+    private string _today = string.Empty;
+
+    private List<FieldError> _errors = [];
+    private string? _formError;
+    private string? _banner;
+    private bool _busy;
+
+    private Guid? _voidId;
+    private string? _voidReason;
+    private string? _voidError;
+
+    protected override void OnInitialized()
+    {
+        var today = PhilippineTime.Today(Clock);
+        _paidAt = today;
+        _today = today.ToDb();
+    }
+
+    private Task<ReservationPaymentsData?> LoadAsync() => PaymentAdmin.GetForReservationAsync(Id);
+
+    private async Task RecordAsync(ReservationPaymentsData data)
+    {
+        if (_busy) return;   // a double click records once
+
+        _formError = null;
+        _banner = null;
+        var draft = new PaymentDraft(_kind, _method, _amount, _paidAt, _reference, _notes);
+        _errors = PaymentRules.Validate(draft, data.AmountPaid, PhilippineTime.Today(Clock)).ToList();
+        if (_errors.Count > 0) return;
+
+        _busy = true;
+        try
+        {
+            await PaymentAdmin.RecordAsync(Id, draft);
+            _banner = $"Recorded: {PaymentText.Of(_kind).ToLowerInvariant()} of {MoneyFormat.Format(_amount!.Value, Settings)}.";
+            _amount = null;
+            _reference = null;
+            _notes = null;
+            _errors = [];
+        }
+        catch (UserFacingException ex)
+        {
+            _formError = ex.Error.Message;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Recording the payment failed: {ex.GetType().Name}: {ex.Message}");
+            _formError = DbErrorMessages.GenericMessage;
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        if (_view is not null) await _view.ReloadAsync();
+    }
+
+    private void StartVoid(Guid paymentId)
+    {
+        _voidId = paymentId;
+        _voidReason = null;
+        _voidError = null;
+        _banner = null;
+    }
+
+    private void CancelVoid() => _voidId = null;
+
+    private async Task VoidAsync(Guid paymentId)
+    {
+        if (_busy) return;
+
+        _busy = true;
+        _voidError = null;
+        try
+        {
+            await PaymentAdmin.VoidAsync(paymentId, _voidReason);
+            _banner = "The payment was voided. It stays on record but no longer counts.";
+            _voidId = null;
+        }
+        catch (UserFacingException ex)
+        {
+            _voidError = ex.Error.Message;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Voiding the payment failed: {ex.GetType().Name}: {ex.Message}");
+            _voidError = DbErrorMessages.GenericMessage;
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        if (_view is not null) await _view.ReloadAsync();
+    }
+
+    private bool HasError(string field) => _errors.Any(e => e.Field == field);
+
+    private string? ErrorFor(string field) => _errors.FirstOrDefault(e => e.Field == field)?.Message;
+}

@@ -1,0 +1,361 @@
+@page "/admin/reports"
+@inject IReportService Reports
+@inject NavigationManager Nav
+@inject TimeProvider Clock
+@inject AppSettings Settings
+@inject IJSRuntime JS
+
+<PageTitle>Rental reports</PageTitle>
+
+<div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+        <h1 class="text-2xl font-bold">Rental reports</h1>
+        <p class="mt-1 text-sm text-slate-600">Utilization, rentals, revenue and unpaid balances for a period.</p>
+    </div>
+    <button type="button" @onclick="PrintAsync"
+            class="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100">
+        Print this report
+    </button>
+</div>
+
+<form @onsubmit="ApplyAsync" @onsubmit:preventDefault
+      class="mt-6 flex flex-wrap items-end gap-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+    <div>
+        <label for="from" class="block text-sm font-medium">From</label>
+        <input id="from" type="date" @bind="_from" class="@FieldClass" />
+    </div>
+    <div>
+        <label for="to" class="block text-sm font-medium">To</label>
+        <input id="to" type="date" @bind="_to" class="@FieldClass" />
+    </div>
+    <button type="submit" disabled="@_loading"
+            class="rounded-lg bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-50">
+        Show report
+    </button>
+    <div class="flex flex-wrap gap-3 text-sm font-medium">
+        <a href="@PresetLink(ReportRanges.ThisMonth(Today))" class="text-brand-700 hover:underline">This month</a>
+        <a href="@PresetLink(ReportRanges.LastMonth(Today))" class="text-brand-700 hover:underline">Last month</a>
+        <a href="@PresetLink(ReportRanges.Last30Days(Today))" class="text-brand-700 hover:underline">Last 30 days</a>
+    </div>
+</form>
+<p class="mt-2 text-xs text-slate-500">Both the first and the last day are included. A period can be up to 366 days.</p>
+
+@if (_formError is not null)
+{
+    <div role="alert" class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">@_formError</div>
+}
+
+<div class="mt-6" aria-live="polite">
+    @if (_loading)
+    {
+        <LoadingState Message="Building the report…" />
+    }
+    else if (_loadError is not null)
+    {
+        <ErrorState Message="@_loadError" OnRetry="LoadAsync" />
+    }
+    else if (_report is { } report)
+    {
+        <p class="text-sm text-slate-600">
+            Period: <strong>@DateText.Range(report.Period)</strong> (@DateText.Days(report.Period.Days)).
+            Unpaid balances are as of @DateText.Short(report.AsOf).
+        </p>
+
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <p class="text-sm text-slate-600">Revenue collected</p>
+                <p class="mt-1 text-2xl font-bold text-brand-700">@MoneyFormat.Format(report.RevenueNet, Settings)</p>
+                <p class="text-xs text-slate-500">Payments dated in the period, refunds taken off</p>
+            </div>
+            <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <p class="text-sm text-slate-600">Fleet utilization</p>
+                <p class="mt-1 text-2xl font-bold text-brand-700">@ReportText.Percent(report.OverallUtilizationPercent)</p>
+                <p class="text-xs text-slate-500">@report.TotalDaysBooked van-days booked</p>
+            </div>
+            <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <p class="text-sm text-slate-600">Rentals in the period</p>
+                <p class="mt-1 text-2xl font-bold text-brand-700">@report.Rentals.Count</p>
+                <p class="text-xs text-slate-500">Confirmed and completed bookings</p>
+            </div>
+            <div class="rounded-2xl p-4 shadow-sm ring-1 @(report.OutstandingTotal > 0 ? "bg-amber-50 ring-amber-200" : "bg-white ring-slate-200")">
+                <p class="text-sm text-slate-600">Outstanding balances</p>
+                <p class="mt-1 text-2xl font-bold @(report.OutstandingTotal > 0 ? "text-amber-800" : "text-brand-700")">@MoneyFormat.Format(report.OutstandingTotal, Settings)</p>
+                <p class="text-xs text-slate-500">@report.Outstanding.Count unpaid bookings</p>
+            </div>
+        </div>
+
+        <h2 class="mt-8 text-lg font-semibold">Van utilization</h2>
+        <p class="text-sm text-slate-600">The share of days in the period that each van was booked.</p>
+        @if (report.Utilization.Count == 0)
+        {
+            <div class="mt-3"><EmptyState Title="No vans to report on" Description="Add a van, or choose a period when one was rented." /></div>
+        }
+        else
+        {
+            <div class="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <caption class="sr-only">Van utilization for the period</caption>
+                    <thead class="bg-slate-50 text-left text-slate-600">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 font-medium">Van</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Bookings</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Days booked</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Days in period</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Utilization</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach (var row in report.Utilization)
+                        {
+                            <tr>
+                                <td class="px-4 py-3 font-medium">@row.Van.Name <span class="text-xs font-normal text-slate-500">@row.Van.PlateNumber</span></td>
+                                <td class="px-4 py-3 text-right">@row.Bookings</td>
+                                <td class="px-4 py-3 text-right">@row.DaysBooked</td>
+                                <td class="px-4 py-3 text-right">@row.DaysInPeriod</td>
+                                <td class="px-4 py-3">
+                                    <div class="flex items-center gap-3">
+                                        <div class="h-2 w-32 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                                            <div class="h-2 rounded-full bg-brand-600" style="width: @(Math.Min(100m, row.Percent).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                                        </div>
+                                        <span class="font-medium">@ReportText.Percent(row.Percent)</span>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <h2 class="mt-8 text-lg font-semibold">Rentals in the period</h2>
+        @if (report.Rentals.Count == 0)
+        {
+            <div class="mt-3"><EmptyState Title="No rentals in this period" Description="Only confirmed and completed bookings are listed." /></div>
+        }
+        else
+        {
+            <div class="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <caption class="sr-only">Rentals in the period</caption>
+                    <thead class="bg-slate-50 text-left text-slate-600">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 font-medium">Ref</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Customer</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Van</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Dates</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Days in period</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Status</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach (var row in report.Rentals)
+                        {
+                            var r = row.Booking.Reservation;
+                            <tr>
+                                <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">
+                                    <a href="admin/reservations/@r.Id" class="text-brand-700 hover:underline">@BookingReference.Of(r.Id)</a>
+                                </td>
+                                <td class="px-4 py-3">@row.Booking.CustomerName</td>
+                                <td class="px-4 py-3">@row.Booking.VanName</td>
+                                <td class="whitespace-nowrap px-4 py-3">@DateText.Range(new DateRange(r.StartDate, r.EndDate))</td>
+                                <td class="px-4 py-3 text-right">@row.DaysInPeriod</td>
+                                <td class="px-4 py-3"><StatusBadge Status="r.Status" /></td>
+                                <td class="whitespace-nowrap px-4 py-3 text-right font-medium">@MoneyFormat.Format(r.TotalAmount, Settings)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <h2 class="mt-8 text-lg font-semibold">Revenue collected</h2>
+        <p class="text-sm text-slate-600">Recorded payments dated in the period, by payment method. Voided payments are left out.</p>
+        @if (report.Revenue.Count == 0)
+        {
+            <div class="mt-3"><EmptyState Title="No payments in this period" Description="Record payments against reservations to see revenue here." /></div>
+        }
+        else
+        {
+            <div class="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <caption class="sr-only">Revenue by payment method</caption>
+                    <thead class="bg-slate-50 text-left text-slate-600">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 font-medium">Method</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Collected</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Refunded</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Net</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach (var row in report.Revenue)
+                        {
+                            <tr>
+                                <td class="px-4 py-3 font-medium">@PaymentText.Of(row.Method)</td>
+                                <td class="px-4 py-3 text-right">@MoneyFormat.Format(row.Collected, Settings)</td>
+                                <td class="px-4 py-3 text-right">@MoneyFormat.Format(row.Refunded, Settings)</td>
+                                <td class="px-4 py-3 text-right font-medium">@MoneyFormat.Format(row.Net, Settings)</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot class="bg-slate-50">
+                        <tr>
+                            <th scope="row" class="px-4 py-3 text-left font-medium text-slate-600">Total</th>
+                            <td class="px-4 py-3 text-right">@MoneyFormat.Format(report.Revenue.Sum(x => x.Collected), Settings)</td>
+                            <td class="px-4 py-3 text-right">@MoneyFormat.Format(report.Revenue.Sum(x => x.Refunded), Settings)</td>
+                            <td class="px-4 py-3 text-right font-bold text-brand-700">@MoneyFormat.Format(report.RevenueNet, Settings)</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        }
+
+        <h2 class="mt-8 text-lg font-semibold">Outstanding balances</h2>
+        <p class="text-sm text-slate-600">Confirmed and completed bookings that still owe money, whatever the period. Largest first.</p>
+        @if (report.Outstanding.Count == 0)
+        {
+            <div class="mt-3"><EmptyState Title="Nothing is owed" Description="Every confirmed and completed booking is paid in full." /></div>
+        }
+        else
+        {
+            <div class="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <caption class="sr-only">Outstanding balances</caption>
+                    <thead class="bg-slate-50 text-left text-slate-600">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 font-medium">Ref</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Customer</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Van</th>
+                            <th scope="col" class="px-4 py-3 font-medium">Status</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Total</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Paid</th>
+                            <th scope="col" class="px-4 py-3 text-right font-medium">Balance due</th>
+                            <th scope="col" class="px-4 py-3"><span class="sr-only">Payments</span></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach (var row in report.Outstanding)
+                        {
+                            var r = row.Booking.Reservation;
+                            <tr>
+                                <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">@BookingReference.Of(r.Id)</td>
+                                <td class="px-4 py-3">@row.Booking.CustomerName</td>
+                                <td class="px-4 py-3">@row.Booking.VanName</td>
+                                <td class="px-4 py-3"><StatusBadge Status="r.Status" /></td>
+                                <td class="whitespace-nowrap px-4 py-3 text-right">@MoneyFormat.Format(r.TotalAmount, Settings)</td>
+                                <td class="whitespace-nowrap px-4 py-3 text-right">@MoneyFormat.Format(row.AmountPaid, Settings)</td>
+                                <td class="whitespace-nowrap px-4 py-3 text-right font-bold text-amber-800">@MoneyFormat.Format(row.BalanceDue, Settings)</td>
+                                <td class="px-4 py-3 text-right">
+                                    <a href="admin/reservations/@r.Id/payments" class="font-medium text-brand-700 hover:underline">
+                                        Payments<span class="sr-only"> for @BookingReference.Of(r.Id)</span>
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot class="bg-slate-50">
+                        <tr>
+                            <th scope="row" colspan="6" class="px-4 py-3 text-left font-medium text-slate-600">Total outstanding</th>
+                            <td class="px-4 py-3 text-right font-bold text-amber-800">@MoneyFormat.Format(report.OutstandingTotal, Settings)</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private const string FieldClass =
+        "mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
+
+    [Parameter, SupplyParameterFromQuery(Name = "from")] public string? FromText { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "to")] public string? ToText { get; set; }
+
+    private DateOnly Today => PhilippineTime.Today(Clock);
+
+    private DateOnly? _from;
+    private DateOnly? _to;
+    private bool _loading;
+    private string? _formError;
+    private string? _loadError;
+    private ReportData? _report;
+    private DateRange _period;
+    private string? _lastKey;
+
+    // The address is the single source of truth: choosing a period changes it, and this builds the report.
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{FromText}|{ToText}";
+        if (key == _lastKey) return;
+        _lastKey = key;
+
+        var (period, error) = ReportRanges.Resolve(FromText, ToText, Today);
+        _period = period;
+        _from = period.Start;
+        _to = period.End;
+        _formError = error;
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        _report = null;
+
+        try
+        {
+            _report = await Reports.GetAsync(_period);
+        }
+        catch (UserFacingException ex)
+        {
+            _loadError = ex.Error.Message;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Building the report failed: {ex.GetType().Name}: {ex.Message}");
+            _loadError = DbErrorMessages.GenericMessage;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        _formError = null;
+        if (_from is not { } from || _to is not { } to)
+        {
+            _formError = "Please choose both a start date and an end date.";
+            return;
+        }
+
+        var (period, error) = ReportRanges.Resolve(from.ToDb(), to.ToDb(), Today);
+        if (error is not null)
+        {
+            _formError = error;
+            return;
+        }
+
+        var url = PresetLink(period);
+        if (string.Equals(Nav.ToBaseRelativePath(Nav.Uri), url, StringComparison.OrdinalIgnoreCase))
+        {
+            _period = period;
+            await LoadAsync();   // same address: build it again
+        }
+        else
+        {
+            Nav.NavigateTo(url);   // OnParametersSetAsync builds the report
+        }
+    }
+
+    private static string PresetLink(DateRange period) =>
+        $"admin/reports?from={period.Start.ToDb()}&to={period.End.ToDb()}";
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("window.print");
+}

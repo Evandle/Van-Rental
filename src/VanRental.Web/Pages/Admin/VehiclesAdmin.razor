@@ -1,0 +1,138 @@
+@page "/admin/vehicles"
+@inject IVehicleAdminService VanAdmin
+@inject AppSettings Settings
+
+<PageTitle>Vehicles</PageTitle>
+
+<div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+        <h1 class="text-2xl font-bold">Vehicles</h1>
+        <p class="mt-1 text-sm text-slate-600">Add vans, change rates and choose which ones customers can reserve.</p>
+    </div>
+    <a href="admin/vehicles/new"
+       class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+        Add a van
+    </a>
+</div>
+
+<div class="mt-6">
+    <AsyncView TData="IReadOnlyList<Vehicle>"
+               Load="VanAdmin.GetAllAsync"
+               LoadingMessage="Loading vans…"
+               IsEmpty="@(list => list.Count == 0)"
+               EmptyTitle="No vans yet"
+               EmptyDescription="Add your first van to start taking reservations."
+               Context="vans">
+        <EmptyContent>
+            <a href="admin/vehicles/new" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">Add a van</a>
+        </EmptyContent>
+        <ChildContent>
+            @{
+                var shown = VanAdminList.Apply(vans, _status, _search);
+            }
+
+            <div class="flex flex-wrap items-end justify-between gap-3">
+                <div role="group" aria-label="Filter by status" class="flex flex-wrap gap-2">
+                    @foreach (var (chipStatus, label) in Chips)
+                    {
+                        <button type="button" aria-pressed="@(_status == chipStatus ? "true" : "false")"
+                                @onclick="() => _status = chipStatus"
+                                class="rounded-full px-4 py-1.5 text-sm font-medium ring-1 @(_status == chipStatus ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-100")">
+                            @label (@VanAdminList.Count(vans, chipStatus))
+                        </button>
+                    }
+                </div>
+                <div>
+                    <label for="search" class="sr-only">Search vans</label>
+                    <input id="search" type="search" placeholder="Search name or plate" @bind="_search" @bind:event="oninput"
+                           class="w-64 rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                </div>
+            </div>
+
+            @if (shown.Count == 0)
+            {
+                <div class="mt-4">
+                    <EmptyState Title="No vans match" Description="Try another status or a different search." />
+                </div>
+            }
+            else
+            {
+                <div class="mt-4 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+                    <table class="min-w-full divide-y divide-slate-200 text-sm">
+                        <thead class="bg-slate-50 text-left text-slate-600">
+                            <tr>
+                                <th scope="col" class="px-4 py-3 font-medium">Van</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Plate</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Seats</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Daily rate</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Deposit</th>
+                                <th scope="col" class="px-4 py-3 font-medium">Status</th>
+                                <th scope="col" class="px-4 py-3"><span class="sr-only">Edit</span></th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach (var van in shown)
+                            {
+                                <tr>
+                                    <td class="px-4 py-3">
+                                        <div class="flex items-center gap-3">
+                                            @if (!string.IsNullOrWhiteSpace(van.ImageUrl))
+                                            {
+                                                <img src="@van.ImageUrl" alt="" loading="lazy" class="h-10 w-14 shrink-0 rounded-md object-cover" />
+                                            }
+                                            else
+                                            {
+                                                <div class="flex h-10 w-14 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[10px] text-slate-500">No photo</div>
+                                            }
+                                            <div>
+                                                <p class="font-medium">@van.Name</p>
+                                                <p class="text-xs text-slate-500">@DisplayText.Of(van.Transmission), @DisplayText.Of(van.FuelType)</p>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3">@van.PlateNumber</td>
+                                    <td class="px-4 py-3">@van.Seats</td>
+                                    <td class="whitespace-nowrap px-4 py-3">@MoneyFormat.Format(van.DailyRate, Settings)</td>
+                                    <td class="whitespace-nowrap px-4 py-3">@MoneyFormat.Format(van.DepositAmount, Settings)</td>
+                                    <td class="px-4 py-3">
+                                        <span class="inline-block rounded-full px-2.5 py-1 text-xs font-semibold @StatusClass(van.Status)">@StatusLabel(van.Status)</span>
+                                    </td>
+                                    <td class="px-4 py-3 text-right">
+                                        <a href="admin/vehicles/@van.Id" class="font-medium text-brand-700 hover:underline">Edit<span class="sr-only"> @van.Name</span></a>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </ChildContent>
+    </AsyncView>
+</div>
+
+@code {
+    private static readonly (VehicleStatus? Status, string Label)[] Chips =
+    [
+        (null, "All"),
+        (VehicleStatus.Available, "Available"),
+        (VehicleStatus.Maintenance, "In maintenance"),
+        (VehicleStatus.Archived, "Archived"),
+    ];
+
+    private VehicleStatus? _status;
+    private string? _search;
+
+    private static string StatusLabel(VehicleStatus status) => status switch
+    {
+        VehicleStatus.Available => "Available",
+        VehicleStatus.Maintenance => "In maintenance",
+        _ => "Archived",
+    };
+
+    private static string StatusClass(VehicleStatus status) => status switch
+    {
+        VehicleStatus.Available => "bg-green-100 text-green-800",
+        VehicleStatus.Maintenance => "bg-amber-100 text-amber-800",
+        _ => "bg-slate-200 text-slate-700",
+    };
+}
